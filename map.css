@@ -120,6 +120,12 @@ h2 { font-size: 1.05rem; }
 #nodes-status { margin-top: .5rem; color: var(--muted); font-size: .875rem; }
 #nodes-toggle { display: block; margin-top: .5rem; font-size: .875rem; }
 #show-nodes { accent-color: var(--mint); }
+#neighbor-links { display: grid; gap: .45rem; margin-top: .65rem; color: var(--muted); font-size: .875rem; }
+#neighbor-links input { accent-color: #b7a7f5; }
+#link-age-label { display: flex; align-items: center; gap: .6rem; }
+#link-age { font: inherit; color: #eef5f3; background: var(--surface); border: 1px solid var(--stroke); border-radius: .35rem; padding: .2rem .4rem; }
+.node-popup .link-reports { margin: .55rem 0 0; padding-left: 1.15rem; color: var(--muted); }
+.link-reports li + li { margin-top: .35rem; }
 .node-popup .maplibregl-popup-content { padding: .8rem 1rem; color: #eef5f3; background: #142028; border: 1px solid var(--stroke); font: .875rem/1.45 "Segoe UI", system-ui, sans-serif; }
 .node-popup .maplibregl-popup-tip { display: none; }
 .node-popup .maplibregl-popup-close-button { padding: 0 .4rem; }

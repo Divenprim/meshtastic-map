@@ -26,6 +26,7 @@ function bindNodeLayer(map, setPoint) {
     'circle-color': ['case', ['==', ['get', 'recent'], true], '#7edcf3', '#8795a7'],
     'circle-stroke-color': '#15232c', 'circle-stroke-width': 1.5,
   } });
+  const reportedLinks = bindReportedLinks(map, setPoint);
 
   for (const layer of layerIds) {
     map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -64,12 +65,17 @@ function bindNodeLayer(map, setPoint) {
   function handleClick(event) {
     const [feature] = map.queryRenderedFeatures(event.point, { layers: layerIds });
     if (!feature) {
+      if (reportedLinks.handleClick(event)) {
+        popup.remove();
+        return true;
+      }
       if (popup.isOpen()) {
         popup.remove();
         return true;
       }
-      return false;
+      return reportedLinks.closePopup();
     }
+    reportedLinks.closePopup();
     if (feature.properties.cluster) {
       const [lng, lat] = feature.geometry.coordinates;
       const center = [lng + 360 * Math.round((event.lngLat.lng - lng) / 360), lat];
@@ -87,13 +93,14 @@ function bindNodeLayer(map, setPoint) {
     try {
       const response = await fetch('/api/nodes', { signal: AbortSignal.timeout(20000) });
       if (!response.ok) throw new Error(`ONEmesh HTTP ${response.status}`);
-      const { nodes } = await response.json();
+      const { nodes, neighborReports } = await response.json();
       const recentFrom = Date.now() - 7 * 86400000;
       map.getSource('onemesh').setData({ type: 'FeatureCollection', features: nodes.map(node => ({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [node.longitude, node.latitude] },
         properties: { id: node.id, name: node.name, role: node.role ?? -1, positionTime: node.positionTime ?? '', recent: Date.parse(node.positionTime) >= recentFrom },
       })) });
+      reportedLinks.setData(nodes, neighborReports);
       status.textContent = `${numberFormat.format(nodes.length)} позиций · голубые отмечены за последние 7 дней.`;
     } catch (error) {
       status.textContent = 'Не удалось обновить позиции ONEmesh. Проверьте подключение и повторите загрузку.';

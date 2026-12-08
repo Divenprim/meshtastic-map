@@ -11,6 +11,7 @@
   <script defer src="radio.js"></script>
   <script defer src="terrain.js"></script>
   <script defer src="profile.js"></script>
+  <script defer src="links.js"></script>
   <script defer src="nodes.js"></script>
   <script defer src="map.js"></script>
 </head>
@@ -51,6 +52,15 @@
         </div>
         <label id="nodes-toggle" hidden><input id="show-nodes" type="checkbox" checked> Показать узлы на карте</label>
         <p id="nodes-status" role="status">Для загрузки узлов запустите <code>start-map.cmd</code>.</p>
+        <div id="neighbor-links" hidden>
+          <label><input id="show-links" type="checkbox"> Отчёты о соседях</label>
+          <label id="link-age-label" hidden>Давность <select id="link-age">
+            <option value="1">24 часа</option>
+            <option value="7" selected>7 дней</option>
+            <option value="30">30 дней</option>
+          </select></label>
+          <p id="links-status" role="status" hidden></p>
+        </div>
       </section>
       <section id="radio-panel" class="radio-panel" aria-labelledby="radio-title" hidden>
         <h2 id="radio-title">Прямая радиолиния LoRa</h2>

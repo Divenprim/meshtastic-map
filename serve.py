@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import threading
 import time
 import webbrowser
@@ -22,6 +23,7 @@ STATIC_FILES = {
     "/map.css": ("map.css", "text/css; charset=utf-8"),
     "/map.js": ("map.js", "text/javascript; charset=utf-8"),
     "/nodes.js": ("nodes.js", "text/javascript; charset=utf-8"),
+    "/links.js": ("links.js", "text/javascript; charset=utf-8"),
     "/radio.js": ("radio.js", "text/javascript; charset=utf-8"),
     "/terrain.js": ("terrain.js", "text/javascript; charset=utf-8"),
     "/profile.js": ("profile.js", "text/javascript; charset=utf-8"),
@@ -42,20 +44,33 @@ def iso_date(value):
         return None
 
 
+def russian_rows(rows):
+    for row in rows:
+        if isinstance(row, list) and len(row) >= 34:
+            topic = row[33]
+            if isinstance(topic, str) and (topic == "msh/RU" or topic.startswith("msh/RU/")):
+                yield row
+
+
+def normalize_id(value):
+    if type(value) is not int and not isinstance(value, str):
+        return None
+    text = str(value)
+    if not text.isascii() or not text.isdecimal() or len(text) > 10:
+        return None
+    number = int(text)
+    return str(number) if 1 <= number <= 0xFFFFFFFF else None
+
+
 def normalize_nodes(rows):
     if not isinstance(rows, list) or not rows or not any(isinstance(row, list) and len(row) >= 34 for row in rows):
         raise ValueError("Unexpected ONEmesh export format")
 
     nodes = {}
-    for row in rows:
-        if not isinstance(row, list) or len(row) < 34:
+    for row in russian_rows(rows):
+        node_id = normalize_id(row[1])
+        if node_id is None:
             continue
-        topic, node_id = row[33], str(row[1])
-        if not isinstance(topic, str) or not (topic == "msh/RU" or topic.startswith("msh/RU/")):
-            continue
-        if not node_id.isascii() or not node_id.isdecimal() or not 1 <= int(node_id) <= 0xFFFFFFFF:
-            continue
-        node_id = str(int(node_id))
 
         latitude, longitude = row[12:14]
         if type(latitude) is not int or type(longitude) is not int:
@@ -83,6 +98,35 @@ def normalize_nodes(rows):
     return list(nodes.values())
 
 
+def normalize_neighbor_reports(rows, nodes):
+    positioned = {node["id"] for node in nodes}
+    reports = {}
+    for row in russian_rows(rows):
+        receiver = normalize_id(row[1])
+        neighbors, report_time = row[26:28]
+        observed_at = iso_date(report_time)
+        if receiver not in positioned or not isinstance(neighbors, list) or not observed_at:
+            continue
+
+        for neighbor in neighbors:
+            if not isinstance(neighbor, list) or len(neighbor) != 2:
+                continue
+            sender = normalize_id(neighbor[0])
+            if sender not in positioned or sender == receiver:
+                continue
+            key = sender, receiver
+            if key in reports and reports[key]["reportedAt"] >= observed_at:
+                continue
+            snr = neighbor[1]
+            reports[key] = {
+                "from": sender,
+                "to": receiver,
+                "reportedAt": observed_at,
+                "snr": snr if type(snr) in (int, float) and math.isfinite(snr) else None,
+            }
+    return list(reports.values())
+
+
 class NodeCache:
     def __init__(self):
         self.lock = threading.Lock()
@@ -101,8 +145,10 @@ class NodeCache:
                 data = response.read(MAX_RESPONSE + 1)
             if len(data) > MAX_RESPONSE:
                 raise ValueError("ONEmesh export exceeds size limit")
-            nodes = normalize_nodes(json.loads(data))
-            self.payload = json.dumps({"nodes": nodes}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            rows = json.loads(data)
+            nodes = normalize_nodes(rows)
+            reports = normalize_neighbor_reports(rows, nodes)
+            self.payload = json.dumps({"nodes": nodes, "neighborReports": reports}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             self.refreshed_at = time.monotonic()
             return self.payload
 
