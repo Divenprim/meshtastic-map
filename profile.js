@@ -1,52 +1,58 @@
 function bindRadioProfile() {
   const panel = document.querySelector('#radio-panel');
   const form = document.querySelector('#radio-form');
-  const button = document.querySelector('#calculate');
   const status = document.querySelector('#radio-status');
   const result = document.querySelector('#radio-result');
   const chart = document.querySelector('#terrain-chart');
   const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
   let path = null;
   let request = null;
+  let pending = null;
 
   function writeStatus(text, tone = '') {
-    status.textContent = text;
+    if (status.textContent !== text) status.textContent = text;
     status.dataset.tone = tone;
   }
 
-  function resetResult() {
+  function scheduleCalculation() {
+    clearTimeout(pending);
     request?.abort();
     request = null;
-    result.hidden = true;
-    button.disabled = false;
-    writeStatus('');
+
+    if (!path) {
+      result.hidden = true;
+      writeStatus('');
+      return;
+    }
+    if (path.length < 10 || path.length > 1000000) {
+      result.hidden = true;
+      writeStatus('Выберите точки на расстоянии от 10 м до 1 000 км.');
+      return;
+    }
+    if (!form.checkValidity()) {
+      result.hidden = true;
+      writeStatus('Проверьте значения в полях параметров.', 'obstacle');
+      return;
+    }
+
+    result.inert = true;
+    writeStatus(result.hidden ? 'Загружаем высоты вдоль трассы…' : 'Обновляем профиль…');
+    pending = setTimeout(calculate, 220);
   }
 
   function setEndpoints(start, end) {
-    resetResult();
     panel.hidden = !start || !end;
     path = panel.hidden ? null : { start, end, length: radioModel.distance(start, end), elevations: null };
-    if (!path) return;
-    if (path.length < 10 || path.length > 1000000) {
-      writeStatus('Выберите точки на расстоянии от 10 м до 1 000 км.');
-      button.disabled = true;
-    }
+    scheduleCalculation();
   }
 
-  form.addEventListener('input', () => {
-    if (!path || path.length < 10 || path.length > 1000000) return;
-    resetResult();
-  });
+  form.addEventListener('input', scheduleCalculation);
+  form.addEventListener('submit', event => event.preventDefault());
 
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!path || button.disabled || !form.reportValidity()) return;
+  async function calculate() {
     const currentPath = path;
     const controller = new AbortController();
     request = controller;
-    button.disabled = true;
-    result.hidden = true;
-    writeStatus('Загружаем высоты вдоль трассы…');
     const heightA = form.elements.heightA.valueAsNumber;
     const heightB = form.elements.heightB.valueAsNumber;
     const frequency = form.elements.frequency.valueAsNumber;
@@ -60,16 +66,16 @@ function bindRadioProfile() {
       const analysis = radioModel.analyze(elevations, length, heightA, heightB, frequency);
       showAnalysis(analysis, length, linkBudget);
     } catch (error) {
-      if (!controller.signal.aborted) writeStatus(error.name === 'TimeoutError' || error instanceof TypeError
-        ? 'Не удалось загрузить рельеф. Проверьте подключение и повторите расчёт.' : error.message, 'obstacle');
+      if (!controller.signal.aborted) {
+        result.hidden = true;
+        writeStatus(error.name === 'TimeoutError' || error instanceof TypeError
+          ? 'Не удалось загрузить рельеф. Проверьте подключение и передвиньте точку.' : error.message, 'obstacle');
+      }
     } finally {
       controller.abort();
-      if (request === controller) {
-        request = null;
-        button.disabled = false;
-      }
+      if (request === controller) request = null;
     }
-  });
+  }
 
   function showAnalysis(analysis, length, linkBudget) {
     const { profile, clearance, opticalClearance, weakestIndex, pathLoss } = analysis;
@@ -87,7 +93,7 @@ function bindRadioProfile() {
     document.querySelector('#sample-step').textContent = `${format.format(step)} м`;
     drawChart(chart, profile, weakestIndex);
     result.hidden = false;
-    chart.scrollIntoView({ block: 'nearest' });
+    result.inert = false;
   }
 
   return { setEndpoints };

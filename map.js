@@ -27,8 +27,8 @@ function renderPoints() {
   });
 
   const letter = pointLabels[activePoint];
-  instructions.textContent = points[activePoint]
-    ? `Нажмите на карту, чтобы перенести точку ${letter}.`
+  instructions.textContent = points.every(Boolean)
+    ? 'Перетаскивайте маркеры A и B на карте.'
     : `Нажмите на карту, чтобы поставить точку ${letter}.`;
   clearButton.disabled = !points.some(Boolean);
   distance.hidden = !points.every(Boolean);
@@ -80,8 +80,18 @@ function startMap() {
       element.dataset.point = activePoint;
       element.textContent = pointLabels[activePoint];
       element.setAttribute('aria-hidden', 'true');
-      const marker = new maplibregl.Marker({ element }).setLngLat(coordinates).addTo(map);
-      points[activePoint] = { coordinates, marker };
+      const marker = new maplibregl.Marker({ element, draggable: true, clickTolerance: 4 }).setLngLat(coordinates).addTo(map);
+      const point = { coordinates, marker };
+      points[activePoint] = point;
+      element.addEventListener('click', event => event.stopPropagation());
+      const updateDraggedPoint = () => {
+        const next = marker.getLngLat().wrap();
+        if (next.lng === point.coordinates.lng && next.lat === point.coordinates.lat) return;
+        point.coordinates = next;
+        updatePath();
+      };
+      marker.on('drag', updateDraggedPoint);
+      marker.on('dragend', updateDraggedPoint);
       if (!points[1 - activePoint]) activePoint = 1 - activePoint;
     }
     updatePath();

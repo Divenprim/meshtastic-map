@@ -101,7 +101,7 @@ h2 { font-size: 1.05rem; }
 .radio-fields label { display: grid; align-content: end; gap: .25rem; color: var(--muted); font-size: .875rem; }
 .radio-fields input { min-width: 0; width: 100%; padding: .4rem; border: 1px solid var(--stroke); border-radius: .4rem; background: var(--surface); color: inherit; font: inherit; }
 .radio-fields input:focus-visible { outline: 2px solid var(--mint); }
-.primary-button { width: 100%; margin-top: .75rem; padding: .5rem; border: 0; border-radius: .45rem; color: #0e211b; background: var(--mint); font-weight: 650; }
+#radio-result[inert] { opacity: .4; }
 #radio-status { margin-top: .75rem; font-size: .875rem; font-weight: 600; }
 #radio-status[data-tone="clear"] { color: var(--mint); }
 #radio-status[data-tone="obstacle"] { color: var(--sand); }
@@ -121,7 +121,8 @@ h2 { font-size: 1.05rem; }
 .map-region { background: #28354c; }
 .maplibregl-canvas-container.maplibregl-interactive { cursor: crosshair; }
 .maplibregl-canvas-container.maplibregl-interactive:active { cursor: grabbing; }
-.map-marker { border: 2px solid #111b22; box-shadow: 0 0 0 1px var(--point-color, var(--mint)); }
+.map-marker { border: 2px solid #111b22; box-shadow: 0 0 0 1px var(--point-color, var(--mint)); cursor: grab; }
+.map-marker:active { cursor: grabbing; }
 
 .views {
   display: flex;
