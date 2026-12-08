@@ -58,6 +58,7 @@ function startMap() {
   map.dragRotate.disable();
   map.touchZoomRotate.disableRotation();
   let routePanel;
+  let accessPanel;
 
   function updatePath() {
     const [start, end] = points.map(point => point?.coordinates);
@@ -67,6 +68,7 @@ function startMap() {
     map.getSource('radio-path').setData({ type: 'FeatureCollection', features });
     radioProfile.setEndpoints(start, end);
     routePanel.setPoints(points);
+    accessPanel.setOrigin(start);
     renderPoints();
   }
 
@@ -119,7 +121,8 @@ function startMap() {
   });
 
   map.once('load', () => {
-    const nodes = bindNodeLayer(map, setPoint);
+    accessPanel = bindAccessPanel(map, position => setPoint(position, 1));
+    const nodes = bindNodeLayer(map, setPoint, accessPanel.setNodes);
     map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'radio-path', type: 'line', source: 'radio-path', paint: {
       'line-color': '#f5ca87', 'line-width': 3, 'line-dasharray': [2, 1.4],

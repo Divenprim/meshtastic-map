@@ -1,5 +1,10 @@
+function readRadioSettings(form) {
+  return Object.fromEntries(['heightA', 'heightB', 'frequency', 'linkBudget'].map(name => [name, form.elements[name].valueAsNumber]));
+}
+
 function bindRadioProfile() {
   const panel = document.querySelector('#radio-panel');
+  const settings = document.querySelector('#radio-settings');
   const form = document.querySelector('#radio-form');
   const status = document.querySelector('#radio-status');
   const result = document.querySelector('#radio-result');
@@ -41,6 +46,7 @@ function bindRadioProfile() {
   }
 
   function setEndpoints(start, end) {
+    settings.hidden = !start;
     panel.hidden = !start || !end;
     path = panel.hidden ? null : { start, end, length: radioModel.distance(start, end), elevations: null };
     scheduleCalculation();
@@ -53,14 +59,10 @@ function bindRadioProfile() {
     const currentPath = path;
     const controller = new AbortController();
     request = controller;
-    const heightA = form.elements.heightA.valueAsNumber;
-    const heightB = form.elements.heightB.valueAsNumber;
-    const frequency = form.elements.frequency.valueAsNumber;
-    const linkBudget = form.elements.linkBudget.valueAsNumber;
+    const { heightA, heightB, frequency, linkBudget } = readRadioSettings(form);
     try {
       const { start, end, length } = currentPath;
-      const segments = Math.min(480, Math.max(12, Math.ceil(length / 35)));
-      const elevations = currentPath.elevations ?? await terrainData.sample(radioModel.trace(start, end, segments), controller.signal);
+      const elevations = currentPath.elevations ?? await terrainData.sample(radioModel.profileTrace(start, end, length), controller.signal);
       controller.signal.throwIfAborted();
       currentPath.elevations = elevations;
       const analysis = radioModel.analyze(elevations, length, heightA, heightB, frequency);
@@ -79,10 +81,12 @@ function bindRadioProfile() {
 
   function showAnalysis(analysis, length, linkBudget) {
     const { profile, clearance, opticalClearance, weakestIndex, pathLoss } = analysis;
-    if (opticalClearance <= 0) writeStatus('Рельеф перекрывает прямую видимость.', 'obstacle');
-    else if (clearance < 0) writeStatus('Рельеф входит в расчётную зону Френеля.', 'obstacle');
-    else if (linkBudget < pathLoss) writeStatus('Бюджета линии не хватает даже в свободном пространстве.', 'obstacle');
-    else writeStatus('Расчётный просвет свободен от рельефа.', 'clear');
+    const verdict = radioModel.classifyLink(analysis, linkBudget);
+    const verdicts = {
+      blocked: 'Рельеф перекрывает прямую видимость.', fresnel: 'Рельеф входит в расчётную зону Френеля.',
+      budget: 'Бюджета линии не хватает даже в свободном пространстве.', clear: 'Расчётный просвет свободен от рельефа.',
+    };
+    writeStatus(verdicts[verdict], verdict === 'clear' ? 'clear' : 'obstacle');
 
     const step = length / (profile.length - 1);
     document.querySelector('#optical-clearance').textContent = `${format.format(opticalClearance)} м`;

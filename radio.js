@@ -76,5 +76,16 @@ const radioModel = (() => {
     return { profile, clearance, opticalClearance, weakestIndex, pathLoss };
   }
 
-  return { distance, trace, lineGeometry, analyze };
+  function profileTrace(start, end, length) {
+    return trace(start, end, Math.min(480, Math.max(12, Math.ceil(length / 35))));
+  }
+
+  function classifyLink(analysis, budget) {
+    if (analysis.opticalClearance <= 0) return 'blocked';
+    if (analysis.clearance < 0) return 'fresnel';
+    if (budget < analysis.pathLoss) return 'budget';
+    return 'clear';
+  }
+
+  return { distance, trace, lineGeometry, analyze, profileTrace, classifyLink };
 })();

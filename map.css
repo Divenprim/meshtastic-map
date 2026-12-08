@@ -119,6 +119,19 @@ h2 { font-size: 1.05rem; }
 .nodes-panel { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--stroke); }
 #nodes-status { margin-top: .5rem; color: var(--muted); font-size: .875rem; }
 #nodes-toggle { display: block; margin-top: .5rem; font-size: .875rem; }
+#access-toggle { display: block; margin-top: .45rem; font-size: .875rem; }
+#show-access { accent-color: var(--mint); }
+.access-options { display: flex; flex-wrap: wrap; gap: .45rem .8rem; margin-top: .55rem; font-size: .875rem; color: var(--muted); }
+.access-options label { display: grid; gap: .2rem; }
+.access-options select { font: inherit; color: #eef5f3; background: var(--surface); border: 1px solid var(--stroke); border-radius: .35rem; padding: .2rem .4rem; }
+#access-status { margin-top: .55rem; font-size: .875rem; }
+#access-results { list-style: none; padding: 0; margin: .55rem 0 0; }
+#access-results li { display: grid; gap: .2rem; padding: .45rem 0; border-top: 1px solid var(--stroke); font-size: .875rem; overflow-wrap: anywhere; }
+#access-results li p { color: var(--muted); }
+#access-results [data-tone="clear"] { color: var(--mint); }
+#access-results [data-tone="fresnel"] { color: var(--sand); }
+#access-results [data-tone="blocked"], #access-results [data-tone="budget"] { color: #ffae99; }
+#access-results button { justify-self: start; }
 #show-nodes { accent-color: var(--mint); }
 #neighbor-links, #lora-log-controls { display: grid; gap: .45rem; margin-top: .65rem; color: var(--muted); font-size: .875rem; }
 #neighbor-links input { accent-color: #b7a7f5; }

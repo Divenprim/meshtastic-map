@@ -15,6 +15,7 @@
   <script defer src="routes.js"></script>
   <script defer src="lora-logs.js"></script>
   <script defer src="nodes.js"></script>
+  <script defer src="access.js"></script>
   <script defer src="map.js"></script>
 </head>
 <body>
@@ -47,6 +48,17 @@
           <output id="distance-value" aria-live="polite"></output>
         </div>
       </section>
+      <section id="radio-settings" class="radio-panel" aria-labelledby="radio-settings-title" hidden>
+        <h2 id="radio-settings-title">Параметры радио</h2>
+        <form id="radio-form">
+          <div class="radio-fields">
+            <label>Антенна A, м <input name="heightA" type="number" min="0" max="1000" step="0.1" value="2" required></label>
+            <label>Антенна B, м <input name="heightB" type="number" min="0" max="1000" step="0.1" value="2" required></label>
+            <label>Частота, МГц <input name="frequency" type="number" min="100" max="3000" step="0.001" value="868" required></label>
+            <label>Бюджет линии, дБ <input name="linkBudget" type="number" min="1" max="250" step="0.1" value="153" required></label>
+          </div>
+        </form>
+      </section>
       <section class="nodes-panel" aria-labelledby="nodes-title">
         <div class="section-heading">
           <h2 id="nodes-title">Узлы ONEmesh</h2>
@@ -62,6 +74,19 @@
             <option value="30">30 дней</option>
           </select></label>
           <p id="links-status" role="status" hidden></p>
+        </div>
+      </section>
+      <section id="access-panel" class="nodes-panel" aria-labelledby="access-title" hidden>
+        <h2 id="access-title">Доступ из A</h2>
+        <label id="access-toggle"><input id="show-access" type="checkbox"> Оценивать прямую связь</label>
+        <div id="access-controls" hidden>
+          <div class="access-options">
+            <label>Радиус <select id="access-radius"><option value="20">20 км</option><option value="50" selected>50 км</option><option value="100">100 км</option></select></label>
+            <label>Возраст позиции <select id="access-age"><option value="7" selected>До 7 дней</option><option value="30">До 30 дней</option></select></label>
+          </div>
+          <p id="access-status" role="status"></p>
+          <ul id="access-results" hidden></ul>
+          <p class="radio-note">Для узлов применяется высота антенны B. Частота и бюджет общие. Оценка учитывает рельеф и кривизну Земли. Застройка, помехи и параметры реальных узлов требуют проверки.</p>
         </div>
       </section>
       <section class="nodes-panel" aria-labelledby="lora-title">
@@ -103,14 +128,6 @@
       </section>
       <section id="radio-panel" class="radio-panel" aria-labelledby="radio-title" hidden>
         <h2 id="radio-title">Прямая радиолиния LoRa</h2>
-        <form id="radio-form">
-          <div class="radio-fields">
-            <label>Антенна A, м <input name="heightA" type="number" min="0" max="1000" step="0.1" value="2" required></label>
-            <label>Антенна B, м <input name="heightB" type="number" min="0" max="1000" step="0.1" value="2" required></label>
-            <label>Частота, МГц <input name="frequency" type="number" min="100" max="3000" step="0.001" value="868" required></label>
-            <label>Бюджет линии, дБ <input name="linkBudget" type="number" min="1" max="250" step="0.1" value="153" required></label>
-          </div>
-        </form>
         <p id="radio-status" role="status"></p>
         <div id="radio-result" hidden>
           <canvas id="terrain-chart" width="640" height="280" role="img" aria-label="Профиль радиолинии от точки A до точки B"></canvas>

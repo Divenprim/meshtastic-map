@@ -1,4 +1,4 @@
-function bindNodeLayer(map, setPoint) {
+function bindNodeLayer(map, setPoint, onPositions) {
   if (location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return null;
 
   const status = document.querySelector('#nodes-status');
@@ -107,6 +107,7 @@ function bindNodeLayer(map, setPoint) {
       })) });
       document.querySelector('#neighbor-links').hidden = false;
       reportedLinks.setData(nodes, neighborReports);
+      onPositions(nodes);
       status.textContent = `${numberFormat.format(nodes.length)} позиций · голубые отмечены за последние 7 дней.`;
     } catch (error) {
       status.textContent = 'Не удалось обновить позиции ONEmesh. Проверьте подключение и повторите загрузку.';
