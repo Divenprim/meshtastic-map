@@ -12,6 +12,7 @@
   <script defer src="terrain.js"></script>
   <script defer src="profile.js"></script>
   <script defer src="links.js"></script>
+  <script defer src="lora-logs.js"></script>
   <script defer src="nodes.js"></script>
   <script defer src="map.js"></script>
 </head>
@@ -60,6 +61,19 @@
             <option value="30">30 дней</option>
           </select></label>
           <p id="links-status" role="status" hidden></p>
+        </div>
+      </section>
+      <section class="nodes-panel" aria-labelledby="lora-title">
+        <h2 id="lora-title">Прямой приём LoRa</h2>
+        <label id="log-file-label">Открыть журнал <input id="lora-log-file" type="file" accept=".jsonl,.ndjson"></label>
+        <p id="lora-import-status" role="status">Файл JSONL обрабатывается в браузере.</p>
+        <div id="lora-log-controls" hidden>
+          <label><input id="show-lora-links" type="checkbox" checked> Показать связи LoRa</label>
+          <label id="lora-age-label">Давность <select id="lora-link-age">
+            <option value="1">24 часа</option><option value="7">7 дней</option>
+            <option value="30">30 дней</option><option value="all" selected>Весь журнал</option>
+          </select></label>
+          <p id="lora-links-status" role="status"></p>
         </div>
       </section>
       <section id="radio-panel" class="radio-panel" aria-labelledby="radio-title" hidden>

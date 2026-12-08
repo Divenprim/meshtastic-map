@@ -110,6 +110,7 @@ function startMap() {
 
   map.once('load', () => {
     const nodes = bindNodeLayer(map, setPoint);
+    const radioLogs = bindRadioLogs(map, setPoint);
     map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'radio-path', type: 'line', source: 'radio-path', paint: {
       'line-color': '#f5ca87', 'line-width': 3, 'line-dasharray': [2, 1.4],
@@ -119,6 +120,10 @@ function startMap() {
     statusMessage.hidden = true;
     for (const button of [...pointButtons, centerButton, russiaButton, worldButton]) button.disabled = false;
     map.on('click', event => {
+      if (radioLogs.handleClick(event)) {
+        nodes?.closePopup();
+        return;
+      }
       if (!nodes?.handleClick(event)) setPoint(event.lngLat);
     });
     centerButton.addEventListener('click', () => setPoint(map.getCenter()));

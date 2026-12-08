@@ -26,7 +26,12 @@ function bindNodeLayer(map, setPoint) {
     'circle-color': ['case', ['==', ['get', 'recent'], true], '#7edcf3', '#8795a7'],
     'circle-stroke-color': '#15232c', 'circle-stroke-width': 1.5,
   } });
-  const reportedLinks = bindReportedLinks(map, setPoint);
+  const reportedLinks = bindLinkLayer(map, setPoint, {
+    layerId: 'onemesh-neighbor-links', toggle: document.querySelector('#show-links'),
+    ageLabel: document.querySelector('#link-age-label'), age: document.querySelector('#link-age'),
+    status: document.querySelector('#links-status'), title: 'Отчёты ONEmesh о соседях',
+    sourceNote: 'Транспорт не указан.', color: '#c5b2ff', dash: [2, 1.4], beforeId: 'onemesh-nodes',
+  });
 
   for (const layer of layerIds) {
     map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -100,6 +105,7 @@ function bindNodeLayer(map, setPoint) {
         geometry: { type: 'Point', coordinates: [node.longitude, node.latitude] },
         properties: { id: node.id, name: node.name, role: node.role ?? -1, positionTime: node.positionTime ?? '', recent: Date.parse(node.positionTime) >= recentFrom },
       })) });
+      document.querySelector('#neighbor-links').hidden = false;
       reportedLinks.setData(nodes, neighborReports);
       status.textContent = `${numberFormat.format(nodes.length)} позиций · голубые отмечены за последние 7 дней.`;
     } catch (error) {
@@ -121,5 +127,11 @@ function bindNodeLayer(map, setPoint) {
   refresh.addEventListener('click', loadNodes);
   loadNodes();
 
-  return { handleClick };
+  return {
+    handleClick,
+    closePopup() {
+      popup.remove();
+      reportedLinks.closePopup();
+    },
+  };
 }

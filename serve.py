@@ -24,6 +24,7 @@ STATIC_FILES = {
     "/map.js": ("map.js", "text/javascript; charset=utf-8"),
     "/nodes.js": ("nodes.js", "text/javascript; charset=utf-8"),
     "/links.js": ("links.js", "text/javascript; charset=utf-8"),
+    "/lora-logs.js": ("lora-logs.js", "text/javascript; charset=utf-8"),
     "/radio.js": ("radio.js", "text/javascript; charset=utf-8"),
     "/terrain.js": ("terrain.js", "text/javascript; charset=utf-8"),
     "/profile.js": ("profile.js", "text/javascript; charset=utf-8"),

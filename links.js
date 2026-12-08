@@ -1,9 +1,4 @@
-function bindReportedLinks(map, setPoint) {
-  const layerId = 'onemesh-neighbor-links';
-  const toggle = document.querySelector('#show-links');
-  const ageLabel = document.querySelector('#link-age-label');
-  const age = document.querySelector('#link-age');
-  const status = document.querySelector('#links-status');
+function bindLinkLayer(map, setPoint, { layerId, toggle, ageLabel, age, status, title, sourceNote, color, dash, beforeId }) {
   const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
   const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
   const popup = new maplibregl.Popup({ className: 'node-popup', offset: 10, closeOnClick: false });
@@ -13,8 +8,8 @@ function bindReportedLinks(map, setPoint) {
 
   map.addSource(layerId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: layerId, type: 'line', source: layerId, layout: { visibility: 'none' }, paint: {
-    'line-color': '#c5b2ff', 'line-width': 2, 'line-opacity': 0.72, 'line-dasharray': [2, 1.4],
-  } }, 'onemesh-nodes');
+    'line-color': color, 'line-width': 2.5, 'line-opacity': 0.82, ...(dash ? { 'line-dasharray': dash } : {}),
+  } }, beforeId);
 
   function renderLinks() {
     const show = toggle.checked;
@@ -24,7 +19,7 @@ function bindReportedLinks(map, setPoint) {
     if (!show) return;
 
     const now = Date.now();
-    const cutoff = now - Number(age.value) * 86400000;
+    const cutoff = age.value === 'all' ? -Infinity : now - Number(age.value) * 86400000;
     links.clear();
     for (const report of reports) {
       const time = Date.parse(report.reportedAt);
@@ -51,8 +46,8 @@ function bindReportedLinks(map, setPoint) {
     }));
     map.getSource(layerId).setData({ type: 'FeatureCollection', features });
     status.textContent = features.length
-      ? `${numberFormat.format(features.length)} пар узлов · транспорт не указан.`
-      : 'За выбранный период нет отчётов между узлами с разными позициями.';
+      ? `${numberFormat.format(features.length)} пар в выбранном периоде. ${sourceNote}`
+      : 'За выбранный период нет связей между разными позициями.';
   }
 
   function nodeName(id) {
@@ -68,16 +63,17 @@ function bindReportedLinks(map, setPoint) {
     if (!link) return false;
 
     const content = document.createElement('div');
-    const title = document.createElement('h3');
-    title.textContent = 'Отчёты о соседях';
+    const heading = document.createElement('h3');
+    heading.textContent = title;
     const description = document.createElement('p');
-    description.textContent = `${numberFormat.format(link.distance / 1000)} км между опубликованными позициями. Транспорт не указан.`;
+    description.textContent = `${numberFormat.format(link.distance / 1000)} км между позициями. ${sourceNote}`;
     const observations = document.createElement('ul');
     observations.className = 'link-reports';
     for (const report of link.reports) {
       const entry = document.createElement('li');
       const snr = report.snr === null ? 'SNR неизвестен' : `SNR ${numberFormat.format(report.snr)} дБ`;
-      entry.textContent = `${nodeName(report.to)} слышал ${nodeName(report.from)} · ${snr} · отчёт ${dateFormat.format(new Date(report.reportedAt))}`;
+      const rssi = report.rssi === undefined ? '' : ` · RSSI ${numberFormat.format(report.rssi)} дБм`;
+      entry.textContent = `${nodeName(report.to)} слышал ${nodeName(report.from)} · ${snr}${rssi} · ${dateFormat.format(new Date(report.reportedAt))}`;
       observations.append(entry);
     }
     const analyze = document.createElement('button');
@@ -89,7 +85,7 @@ function bindReportedLinks(map, setPoint) {
       setPoint(new maplibregl.LngLat(link.end.lng, link.end.lat), 1);
       popup.remove();
     });
-    content.append(title, description, observations, analyze);
+    content.append(heading, description, observations, analyze);
     popup.setLngLat(event.lngLat).setDOMContent(content).addTo(map);
     return true;
   }
@@ -100,7 +96,6 @@ function bindReportedLinks(map, setPoint) {
     setData(positions, observations) {
       nodes = new Map(positions.map(node => [node.id, node]));
       reports = observations;
-      document.querySelector('#neighbor-links').hidden = false;
       renderLinks();
     },
     handleClick,

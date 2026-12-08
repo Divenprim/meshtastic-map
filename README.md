@@ -18,6 +18,25 @@
 
 В выгрузке ONEmesh для этих отчётов отсутствует признак транспорта. Слой показывает опубликованные соседства с неизвестным транспортом. Из таких линий нельзя подтвердить радиомаршрут, полностью независимый от интернета. [Документация Meshtastic об отчётах о соседях](https://meshtastic.org/docs/configuration/module/neighbor-info/)
 
+## Журналы прямого приёма LoRa
+
+В блоке «Прямой приём LoRa» откройте файл `.jsonl` или `.ndjson` до 5 МБ. Карта читает журнал в браузере и показывает подходящие линии зелёным. В карточке доступны направление, время наблюдения, RSSI и SNR. Для импорта достаточно открыть `index.html`. При запуске через `start-map.cmd` поверх той же карты доступны позиции и отчёты ONEmesh.
+
+Принимаются записи с явным `transportMechanism` LoRa (числа 1–4 или имена из protobuf), `viaMqtt: false`, одинаковыми `hopStart` и `hopLimit` в диапазоне 1–7, измеренным `rxRssi` и координатами обоих узлов. `rxSnr` может отсутствовать. Записи с нулевым исходным лимитом пропускаются, поскольку журнал не различает старый пакет без `hopStart` и пакет с явным нулевым лимитом. [Протокол Meshtastic](https://github.com/meshtastic/meshtastic-sdk/blob/main/docs/protocol.md)
+
+Пример одной строки условного журнала:
+
+```jsonl
+{"from":{"id":"!00000061","latitude":55.75,"longitude":37.62},"to":{"id":"!00000062","latitude":55.76,"longitude":37.65},"observedAt":"2026-01-15T10:00:00Z","transportMechanism":"TRANSPORT_LORA","viaMqtt":false,"hopStart":3,"hopLimit":3,"rxRssi":-104,"rxSnr":-6.25}
+```
+
+Для своих замеров подключите приёмник Meshtastic по USB. В `positions.json` укажите массив объектов с `id`, `latitude`, `longitude` и по желанию `name` для приёмника и известных стационарных передатчиков. Координаты должны соответствовать месту измерения. Для записи нужна прошивка и клиент Meshtastic с поддержкой `transport_mechanism`. Скрипт слушает пакеты и сохраняет только метаданные приёма. [Python API Meshtastic](https://python.meshtastic.org/)
+
+```powershell
+python -m pip install -U meshtastic
+python collect_lora.py --port COM5 --positions positions.json --output observations.jsonl
+```
+
 ## Расчёт радиолинии
 
 1. Поставьте точки A и B в любых местах карты на расстоянии от 10 м до 1 000 км.
