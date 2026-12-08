@@ -1,0 +1,132 @@
+const statusMessage = document.querySelector('#map-status');
+const instructions = document.querySelector('#instructions');
+const pointButtons = [...document.querySelectorAll('.point')];
+const pointLabels = ['A', 'B'];
+const pointReadouts = [document.querySelector('#point-a'), document.querySelector('#point-b')];
+const clearButton = document.querySelector('#clear');
+const centerButton = document.querySelector('#use-center');
+const russiaButton = document.querySelector('#russia');
+const worldButton = document.querySelector('#world');
+const distance = document.querySelector('#distance');
+const distanceValue = document.querySelector('#distance-value');
+const points = [null, null];
+const coordinateFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+const distanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+let activePoint = 0;
+
+function describePoint({ lat, lng }) {
+  return `${coordinateFormat.format(lat)}°; ${coordinateFormat.format(lng)}°`;
+}
+
+function distanceInKilometers(start, end) {
+  const radians = Math.PI / 180;
+  const latitudeTerm = Math.sin((end.lat - start.lat) * radians / 2) ** 2;
+  const longitudeTerm = Math.sin((end.lng - start.lng) * radians / 2) ** 2;
+  const haversine = latitudeTerm + longitudeTerm * Math.cos(start.lat * radians) * Math.cos(end.lat * radians);
+  return 6371.0088 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, haversine))));
+}
+
+function renderPoints() {
+  pointButtons.forEach((button, index) => {
+    const point = points[index];
+    button.setAttribute('aria-pressed', String(index === activePoint));
+    pointReadouts[index].textContent = point ? describePoint(point.coordinates) : 'Выбрать на карте';
+  });
+
+  const letter = pointLabels[activePoint];
+  instructions.textContent = points[activePoint]
+    ? `Нажмите на карту, чтобы перенести точку ${letter}.`
+    : `Нажмите на карту, чтобы поставить точку ${letter}.`;
+  clearButton.disabled = !points.some(Boolean);
+  distance.hidden = !points.every(Boolean);
+
+  if (!distance.hidden) {
+    const kilometers = distanceInKilometers(points[0].coordinates, points[1].coordinates);
+    const meters = Math.round(kilometers * 1000);
+    distanceValue.textContent = meters < 1000 ? `${distanceFormat.format(meters)} м` : `${distanceFormat.format(kilometers)} км`;
+  } else {
+    distanceValue.textContent = '';
+  }
+}
+
+function startMap() {
+  const russiaBounds = [[18, 40], [193, 82]];
+  const worldView = { center: [20, 23], zoom: 0.6, pitch: 0, bearing: 0 };
+  const map = new maplibregl.Map({
+    container: 'map',
+    style: 'https://tiles.openfreemap.org/styles/fiord',
+    center: [105, 64],
+    zoom: 1.8,
+    maxPitch: 0,
+  });
+
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+  map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+  map.doubleClickZoom.disable();
+  map.dragRotate.disable();
+  map.touchZoomRotate.disableRotation();
+
+  function setPoint(location) {
+    const coordinates = location.wrap();
+    const previous = points[activePoint];
+    if (previous) {
+      previous.marker.setLngLat(coordinates);
+      previous.coordinates = coordinates;
+    } else {
+      const element = document.createElement('span');
+      element.className = 'map-marker';
+      element.dataset.point = activePoint;
+      element.textContent = pointLabels[activePoint];
+      element.setAttribute('aria-hidden', 'true');
+      const marker = new maplibregl.Marker({ element }).setLngLat(coordinates).addTo(map);
+      points[activePoint] = { coordinates, marker };
+      if (!points[1 - activePoint]) activePoint = 1 - activePoint;
+    }
+    renderPoints();
+  }
+
+  function showRussia(duration) {
+    map.setProjection({ type: 'mercator' });
+    map.fitBounds(russiaBounds, { padding: 32, duration });
+  }
+
+  let ready = false;
+  map.on('error', () => {
+    if (!ready) statusMessage.textContent = 'Не удалось загрузить карту. Проверьте подключение и обновите страницу.';
+  });
+
+  map.once('load', () => {
+    ready = true;
+    showRussia(0);
+    statusMessage.hidden = true;
+    for (const button of [...pointButtons, centerButton, russiaButton, worldButton]) button.disabled = false;
+    map.on('click', event => setPoint(event.lngLat));
+    centerButton.addEventListener('click', () => setPoint(map.getCenter()));
+    russiaButton.addEventListener('click', () => showRussia(850));
+    worldButton.addEventListener('click', () => {
+      map.setProjection({ type: 'globe' });
+      map.flyTo(worldView);
+    });
+  });
+
+  pointButtons.forEach((button, index) => {
+    button.addEventListener('click', () => {
+      activePoint = index;
+      renderPoints();
+    });
+  });
+
+  clearButton.addEventListener('click', () => {
+    points.forEach(point => point?.marker.remove());
+    points.fill(null);
+    activePoint = 0;
+    renderPoints();
+  });
+}
+
+try {
+  startMap();
+} catch (error) {
+  statusMessage.textContent = 'Карта не запустилась. Проверьте подключение к интернету и поддержку WebGL в браузере.';
+  console.error(error);
+}

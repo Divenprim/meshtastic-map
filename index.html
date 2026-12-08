@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Интерактивная карта для планирования связи Meshtastic.">
+  <title>Карта Meshtastic</title>
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="map.css">
+  <script defer src="vendor/maplibre-gl.js"></script>
+  <script defer src="map.js"></script>
+</head>
+<body>
+  <main class="workspace">
+    <aside class="panel" aria-labelledby="title">
+      <header class="brand">
+        <div class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <h1 id="title">Карта Meshtastic</h1>
+      </header>
+
+      <section class="point-panel" aria-labelledby="points-title">
+        <div class="section-heading">
+          <h2 id="points-title">Точки на карте</h2>
+          <button id="clear" class="text-button" type="button" disabled>Сбросить</button>
+        </div>
+        <p id="instructions">Нажмите на карту, чтобы поставить точку A.</p>
+        <div class="points">
+          <button class="point" type="button" data-point="0" aria-pressed="true" disabled>
+            <span class="letter">A</span>
+            <span><strong>Откуда</strong><small id="point-a">Выбрать на карте</small></span>
+          </button>
+          <button class="point" type="button" data-point="1" aria-pressed="false" disabled>
+            <span class="letter">B</span>
+            <span><strong>Куда</strong><small id="point-b">Выбрать на карте</small></span>
+          </button>
+        </div>
+        <button id="use-center" class="text-button center-button" type="button" disabled>Поставить в центр карты</button>
+        <div id="distance" class="distance" hidden>
+          <p>Расстояние по прямой</p>
+          <output id="distance-value" aria-live="polite"></output>
+        </div>
+      </section>
+      <p class="panel-note">Географическая карта. Данные об узлах и радиопокрытии появятся на следующем этапе.</p>
+    </aside>
+
+    <section class="map-region" aria-label="Интерактивная карта">
+      <div id="map" aria-label="Карта мира"></div>
+      <nav class="views" aria-label="Обзор карты">
+        <button id="russia" type="button" disabled>Россия</button>
+        <button id="world" type="button" disabled>Мир</button>
+      </nav>
+      <div id="map-status" class="map-status" role="status">Загрузка карты…</div>
+    </section>
+  </main>
+</body>
+</html>
