@@ -12,6 +12,7 @@
   <script defer src="terrain.js"></script>
   <script defer src="profile.js"></script>
   <script defer src="links.js"></script>
+  <script defer src="routes.js"></script>
   <script defer src="lora-logs.js"></script>
   <script defer src="nodes.js"></script>
   <script defer src="map.js"></script>
@@ -75,6 +76,24 @@
           </select></label>
           <p id="lora-links-status" role="status"></p>
         </div>
+        <section id="route-panel" aria-labelledby="route-title" hidden>
+          <h3 id="route-title">Цепочка по журналу</h3>
+          <div class="route-fields">
+            <label>Узел A <select id="route-start"></select></label>
+            <label>Узел B <select id="route-end"></select></label>
+            <label>Макс. ретрансляций <input id="route-hop-limit" type="number" min="0" max="7" step="1" value="3" required></label>
+          </div>
+          <p id="route-status" role="status"></p>
+          <div id="route-result" hidden>
+            <p class="route-primary-label">Кратчайшая цепочка</p>
+            <ol id="route-primary"></ol>
+            <div id="route-alternative" hidden>
+              <p class="route-alternative-label">Другой вариант</p>
+              <ol id="route-alternative-steps"></ol>
+            </div>
+          </div>
+          <p class="radio-note">Звенья могли наблюдаться в разное время. Доставка зависит от доступности узлов и совместимости настроек.</p>
+        </section>
       </section>
       <section id="radio-panel" class="radio-panel" aria-labelledby="radio-title" hidden>
         <h2 id="radio-title">Прямая радиолиния LoRa</h2>

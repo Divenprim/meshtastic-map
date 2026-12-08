@@ -57,6 +57,7 @@ function startMap() {
   map.doubleClickZoom.disable();
   map.dragRotate.disable();
   map.touchZoomRotate.disableRotation();
+  let routePanel;
 
   function updatePath() {
     const [start, end] = points.map(point => point?.coordinates);
@@ -65,16 +66,24 @@ function startMap() {
     }] : [];
     map.getSource('radio-path').setData({ type: 'FeatureCollection', features });
     radioProfile.setEndpoints(start, end);
+    routePanel.setPoints(points);
     renderPoints();
   }
 
-  function setPoint(location, index = activePoint) {
-    const coordinates = location.wrap();
+  function setPoint(location, index = activePoint, routeNodeId = null) {
     activePoint = index;
     const previous = points[index];
+    if (!location) {
+      previous?.marker.remove();
+      points[index] = null;
+      updatePath();
+      return;
+    }
+    const coordinates = location.wrap();
     if (previous) {
       previous.marker.setLngLat(coordinates);
       previous.coordinates = coordinates;
+      previous.routeNodeId = routeNodeId;
     } else {
       const element = document.createElement('span');
       element.className = 'map-marker';
@@ -82,13 +91,14 @@ function startMap() {
       element.textContent = pointLabels[index];
       element.setAttribute('aria-hidden', 'true');
       const marker = new maplibregl.Marker({ element, draggable: true, clickTolerance: 4 }).setLngLat(coordinates).addTo(map);
-      const point = { coordinates, marker };
+      const point = { coordinates, marker, routeNodeId };
       points[index] = point;
       element.addEventListener('click', event => event.stopPropagation());
       const updateDraggedPoint = () => {
         const next = marker.getLngLat().wrap();
         if (next.lng === point.coordinates.lng && next.lat === point.coordinates.lat) return;
         point.coordinates = next;
+        point.routeNodeId = null;
         updatePath();
       };
       marker.on('drag', updateDraggedPoint);
@@ -110,11 +120,12 @@ function startMap() {
 
   map.once('load', () => {
     const nodes = bindNodeLayer(map, setPoint);
-    const radioLogs = bindRadioLogs(map, setPoint);
     map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'radio-path', type: 'line', source: 'radio-path', paint: {
       'line-color': '#f5ca87', 'line-width': 3, 'line-dasharray': [2, 1.4],
     } });
+    routePanel = bindRoutePanel(map, setPoint);
+    const radioLogs = bindRadioLogs(map, setPoint, (positions, reports, synthetic) => routePanel.setData(positions, reports, points, synthetic));
     ready = true;
     showRussia(0);
     statusMessage.hidden = true;

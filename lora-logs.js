@@ -4,6 +4,7 @@ function parseLoRaLog(text, now = Date.now()) {
   const reports = new Map();
   let accepted = 0;
   let rejected = 0;
+  let synthetic = false;
 
   function endpoint(position) {
     if (!position || typeof position !== 'object') return null;
@@ -33,6 +34,7 @@ function parseLoRaLog(text, now = Date.now()) {
     }
 
     accepted++;
+    synthetic ||= record.synthetic === true;
     const key = `${from.id}|${to.id}`;
     const previous = reports.get(key);
     if (previous && previous.time >= observedAt) continue;
@@ -43,10 +45,10 @@ function parseLoRaLog(text, now = Date.now()) {
       rssi: record.rxRssi, snr: Number.isFinite(record.rxSnr) ? record.rxSnr : null,
     });
   }
-  return { nodes: [...nodes.values()], reports: [...reports.values()], accepted, rejected };
+  return { nodes: [...nodes.values()], reports: [...reports.values()], accepted, rejected, synthetic };
 }
 
-function bindRadioLogs(map, setPoint) {
+function bindRadioLogs(map, setPoint, onImport) {
   const input = document.querySelector('#lora-log-file');
   const status = document.querySelector('#lora-import-status');
   const controls = document.querySelector('#lora-log-controls');
@@ -56,7 +58,7 @@ function bindRadioLogs(map, setPoint) {
   const layer = bindLinkLayer(map, setPoint, {
     layerId: 'direct-lora-links', toggle, ageLabel: document.querySelector('#lora-age-label'),
     age: document.querySelector('#lora-link-age'), status: document.querySelector('#lora-links-status'),
-    title: 'Прямой приём LoRa', sourceNote: 'По загруженному журналу.', color: '#79e4bd',
+    title: 'Прямой приём LoRa', sourceNote: 'По загруженному журналу.', color: '#79e4bd', keepAgeVisible: true,
     beforeId: map.getLayer('onemesh-nodes') ? 'onemesh-nodes' : undefined,
   });
 
@@ -70,11 +72,12 @@ function bindRadioLogs(map, setPoint) {
       return;
     }
     try {
-      const { nodes, reports, accepted, rejected } = parseLoRaLog(await file.text());
+      const { nodes, reports, accepted, rejected, synthetic } = parseLoRaLog(await file.text());
       if (currentImport !== importId) return;
       controls.hidden = !accepted;
       toggle.checked = Boolean(accepted);
       layer.setData(nodes, reports);
+      onImport(nodes, reports, synthetic);
       if (accepted) {
         const bounds = new maplibregl.LngLatBounds();
         const reference = nodes[0].longitude;
@@ -83,7 +86,7 @@ function bindRadioLogs(map, setPoint) {
         }
         map.fitBounds(bounds, { padding: 48, maxZoom: 13 });
       }
-      status.textContent = accepted ? `Принято: ${accepted}. Отклонено: ${rejected}.`
+      status.textContent = accepted ? `${synthetic ? 'Журнал содержит учебные записи. ' : ''}Принято: ${accepted}. Отклонено: ${rejected}.`
         : `Журнал не содержит подходящих записей. Отклонено: ${rejected}.`;
     } catch (error) {
       if (currentImport === importId) status.textContent = 'Не удалось прочитать файл журнала.';

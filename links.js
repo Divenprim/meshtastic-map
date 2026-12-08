@@ -1,4 +1,12 @@
-function bindLinkLayer(map, setPoint, { layerId, toggle, ageLabel, age, status, title, sourceNote, color, dash, beforeId }) {
+function reportsInPeriod(reports, period, now = Date.now()) {
+  const cutoff = period === 'all' ? -Infinity : now - Number(period) * 86400000;
+  return reports.filter(({ reportedAt }) => {
+    const time = Date.parse(reportedAt);
+    return time >= cutoff && time <= now;
+  });
+}
+
+function bindLinkLayer(map, setPoint, { layerId, toggle, ageLabel, age, status, title, sourceNote, color, dash, beforeId, keepAgeVisible = false }) {
   const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
   const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
   const popup = new maplibregl.Popup({ className: 'node-popup', offset: 10, closeOnClick: false });
@@ -13,17 +21,14 @@ function bindLinkLayer(map, setPoint, { layerId, toggle, ageLabel, age, status, 
 
   function renderLinks() {
     const show = toggle.checked;
-    ageLabel.hidden = status.hidden = !show;
+    ageLabel.hidden = !show && !keepAgeVisible;
+    status.hidden = !show;
     map.setLayoutProperty(layerId, 'visibility', show ? 'visible' : 'none');
     popup.remove();
     if (!show) return;
 
-    const now = Date.now();
-    const cutoff = age.value === 'all' ? -Infinity : now - Number(age.value) * 86400000;
     links.clear();
-    for (const report of reports) {
-      const time = Date.parse(report.reportedAt);
-      if (!Number.isFinite(time) || time < cutoff || time > now) continue;
+    for (const report of reportsInPeriod(reports, age.value)) {
       const [a, b] = [report.from, report.to].sort();
       const key = `${a}:${b}`;
       if (links.has(key)) {
