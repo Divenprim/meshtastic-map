@@ -11,6 +11,7 @@
   <script defer src="radio.js"></script>
   <script defer src="terrain.js"></script>
   <script defer src="profile.js"></script>
+  <script defer src="nodes.js"></script>
   <script defer src="map.js"></script>
 </head>
 <body>
@@ -42,6 +43,14 @@
           <p>Расстояние по прямой</p>
           <output id="distance-value" aria-live="polite"></output>
         </div>
+      </section>
+      <section class="nodes-panel" aria-labelledby="nodes-title">
+        <div class="section-heading">
+          <h2 id="nodes-title">Узлы ONEmesh</h2>
+          <button id="refresh-nodes" class="text-button" type="button" hidden>Обновить</button>
+        </div>
+        <label id="nodes-toggle" hidden><input id="show-nodes" type="checkbox" checked> Показать узлы на карте</label>
+        <p id="nodes-status" role="status">Для загрузки узлов запустите <code>start-map.cmd</code>.</p>
       </section>
       <section id="radio-panel" class="radio-panel" aria-labelledby="radio-title" hidden>
         <h2 id="radio-title">Прямая радиолиния LoRa</h2>

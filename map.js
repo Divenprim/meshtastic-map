@@ -68,21 +68,22 @@ function startMap() {
     renderPoints();
   }
 
-  function setPoint(location) {
+  function setPoint(location, index = activePoint) {
     const coordinates = location.wrap();
-    const previous = points[activePoint];
+    activePoint = index;
+    const previous = points[index];
     if (previous) {
       previous.marker.setLngLat(coordinates);
       previous.coordinates = coordinates;
     } else {
       const element = document.createElement('span');
       element.className = 'map-marker';
-      element.dataset.point = activePoint;
-      element.textContent = pointLabels[activePoint];
+      element.dataset.point = index;
+      element.textContent = pointLabels[index];
       element.setAttribute('aria-hidden', 'true');
       const marker = new maplibregl.Marker({ element, draggable: true, clickTolerance: 4 }).setLngLat(coordinates).addTo(map);
       const point = { coordinates, marker };
-      points[activePoint] = point;
+      points[index] = point;
       element.addEventListener('click', event => event.stopPropagation());
       const updateDraggedPoint = () => {
         const next = marker.getLngLat().wrap();
@@ -92,7 +93,7 @@ function startMap() {
       };
       marker.on('drag', updateDraggedPoint);
       marker.on('dragend', updateDraggedPoint);
-      if (!points[1 - activePoint]) activePoint = 1 - activePoint;
+      if (!points[1 - index]) activePoint = 1 - index;
     }
     updatePath();
   }
@@ -108,6 +109,7 @@ function startMap() {
   });
 
   map.once('load', () => {
+    const nodes = bindNodeLayer(map, setPoint);
     map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'radio-path', type: 'line', source: 'radio-path', paint: {
       'line-color': '#f5ca87', 'line-width': 3, 'line-dasharray': [2, 1.4],
@@ -116,7 +118,9 @@ function startMap() {
     showRussia(0);
     statusMessage.hidden = true;
     for (const button of [...pointButtons, centerButton, russiaButton, worldButton]) button.disabled = false;
-    map.on('click', event => setPoint(event.lngLat));
+    map.on('click', event => {
+      if (!nodes?.handleClick(event)) setPoint(event.lngLat);
+    });
     centerButton.addEventListener('click', () => setPoint(map.getCenter()));
     russiaButton.addEventListener('click', () => showRussia(850));
     worldButton.addEventListener('click', () => {
