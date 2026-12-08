@@ -7,6 +7,7 @@ const clearButton = document.querySelector('#clear');
 const centerButton = document.querySelector('#use-center');
 const russiaButton = document.querySelector('#russia');
 const worldButton = document.querySelector('#world');
+const buildingsButton = document.querySelector('#buildings-3d');
 const distance = document.querySelector('#distance');
 const distanceValue = document.querySelector('#distance-value');
 const points = [null, null];
@@ -49,7 +50,7 @@ function startMap() {
     style: 'https://tiles.openfreemap.org/styles/fiord',
     center: [105, 64],
     zoom: 1.8,
-    maxPitch: 0,
+    maxPitch: 60,
   });
 
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -111,8 +112,22 @@ function startMap() {
   }
 
   function showRussia(duration) {
+    if (buildingsButton.getAttribute('aria-pressed') === 'true') setBuildingView(false);
     map.setProjection({ type: 'mercator' });
     map.fitBounds(russiaBounds, { padding: 32, duration });
+  }
+
+  function setBuildingView(show) {
+    buildingsButton.setAttribute('aria-pressed', String(show));
+    map.setLayoutProperty('buildings-3d', 'visibility', show ? 'visible' : 'none');
+    if (!show) {
+      map.setPitch(0);
+      return;
+    }
+    const origin = points[0]?.coordinates;
+    const center = origin ?? map.getCenter();
+    const zoom = origin || map.getZoom() >= 11 ? Math.max(map.getZoom(), 15) : map.getZoom();
+    map.easeTo({ center, zoom, pitch: 52 });
   }
 
   let ready = false;
@@ -121,6 +136,11 @@ function startMap() {
   });
 
   map.once('load', () => {
+    map.addLayer({ id: 'buildings-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+      filter: ['!=', ['get', 'hide_3d'], true], layout: { visibility: 'none' }, paint: {
+        'fill-extrusion-color': '#607f90', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 0],
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85,
+      } }, map.getStyle().layers.find(layer => layer.type === 'symbol')?.id);
     accessPanel = bindAccessPanel(map, position => setPoint(position, 1));
     const nodes = bindNodeLayer(map, setPoint, accessPanel.setNodes);
     map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -132,7 +152,7 @@ function startMap() {
     ready = true;
     showRussia(0);
     statusMessage.hidden = true;
-    for (const button of [...pointButtons, centerButton, russiaButton, worldButton]) button.disabled = false;
+    for (const button of [...pointButtons, centerButton, russiaButton, worldButton, buildingsButton]) button.disabled = false;
     map.on('click', event => {
       if (radioLogs.handleClick(event)) {
         nodes?.closePopup();
@@ -142,7 +162,9 @@ function startMap() {
     });
     centerButton.addEventListener('click', () => setPoint(map.getCenter()));
     russiaButton.addEventListener('click', () => showRussia(850));
+    buildingsButton.addEventListener('click', () => setBuildingView(buildingsButton.getAttribute('aria-pressed') !== 'true'));
     worldButton.addEventListener('click', () => {
+      if (buildingsButton.getAttribute('aria-pressed') === 'true') setBuildingView(false);
       map.setProjection({ type: 'globe' });
       map.flyTo(worldView);
     });

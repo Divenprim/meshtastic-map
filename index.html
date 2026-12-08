@@ -8,8 +8,10 @@
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="map.css">
   <script defer src="vendor/maplibre-gl.js"></script>
+  <script defer src="vendor/building-tile.js"></script>
   <script defer src="radio.js"></script>
   <script defer src="terrain.js"></script>
+  <script defer src="buildings.js"></script>
   <script defer src="profile.js"></script>
   <script defer src="links.js"></script>
   <script defer src="routes.js"></script>
@@ -57,6 +59,11 @@
             <label>Частота, МГц <input name="frequency" type="number" min="100" max="3000" step="0.001" value="868" required></label>
             <label>Бюджет линии, дБ <input name="linkBudget" type="number" min="1" max="250" step="0.1" value="153" required></label>
           </div>
+          <div class="building-options">
+            <label><input name="includeBuildings" type="checkbox"> Учесть здания на трассе</label>
+            <label><input name="roofA" type="checkbox"> Антенна A на крыше</label>
+            <label><input name="roofB" type="checkbox"> Антенна B на крыше</label>
+          </div>
         </form>
       </section>
       <section class="nodes-panel" aria-labelledby="nodes-title">
@@ -86,7 +93,7 @@
           </div>
           <p id="access-status" role="status"></p>
           <ul id="access-results" hidden></ul>
-          <p class="radio-note">Для узлов применяется высота антенны B. Частота и бюджет общие. Оценка учитывает рельеф и кривизну Земли. Застройка, помехи и параметры реальных узлов требуют проверки.</p>
+          <p class="radio-note">Для всех узлов применяются настройки B. Зелёная линия означает свободный расчётный просвет и достаточный бюджет. Жёлтая — ограничение зоны Френеля, красная — перекрытый луч или недостаточный бюджет. Серая — просвет свободен по доступным данным, но здания проверены лишь частично.</p>
         </div>
       </section>
       <section class="nodes-panel" aria-labelledby="lora-title">
@@ -129,19 +136,20 @@
       <section id="radio-panel" class="radio-panel" aria-labelledby="radio-title" hidden>
         <h2 id="radio-title">Прямая радиолиния LoRa</h2>
         <p id="radio-status" role="status"></p>
+        <p id="profile-buildings" class="radio-note" hidden></p>
         <div id="radio-result" hidden>
           <canvas id="terrain-chart" width="640" height="280" role="img" aria-label="Профиль радиолинии от точки A до точки B"></canvas>
-          <div class="profile-legend" aria-hidden="true"><span>Рельеф</span><span>Луч</span><span>60% зоны Френеля</span></div>
+          <div class="profile-legend" aria-hidden="true"><span>Рельеф</span><span>Луч</span><span>60% зоны Френеля</span><span>Здания</span></div>
           <dl class="radio-metrics">
-            <div><dt>Рельеф до луча</dt><dd id="optical-clearance"></dd></div>
+            <div><dt>Минимальный просвет до луча</dt><dd id="optical-clearance"></dd></div>
             <div><dt>Запас до 60% зоны Френеля</dt><dd id="fresnel-clearance"></dd></div>
             <div><dt>Критическая точка от A</dt><dd id="weak-point"></dd></div>
             <div><dt>Потери в свободном пространстве</dt><dd id="path-loss"></dd></div>
             <div><dt>Запас в свободном пространстве</dt><dd id="link-margin"></dd></div>
-            <div><dt>Шаг профиля</dt><dd id="sample-step"></dd></div>
+            <div><dt>Базовый шаг профиля</dt><dd id="sample-step"></dd></div>
           </dl>
         </div>
-        <p class="radio-note">Высоты антенн задаются над землёй. Бюджет 153 дБ — пример для Long Fast. Запас отражает идеальные условия. Застройка, растительность и помехи требуют отдельной проверки.</p>
+        <p class="radio-note">Высота задаётся над землёй или над выбранной крышей. Высоты зданий и запас в свободном пространстве — оценки. Растительность и помехи требуют отдельной проверки.</p>
         <p class="radio-note">Данные рельефа — <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Mapzen Terrain Tiles</a>.</p>
       </section>
     </aside>
@@ -151,6 +159,7 @@
       <nav class="views" aria-label="Обзор карты">
         <button id="russia" type="button" disabled>Россия</button>
         <button id="world" type="button" disabled>Мир</button>
+        <button id="buildings-3d" type="button" aria-pressed="false" title="Показывает здания при масштабе улиц" disabled>Здания 3D</button>
       </nav>
       <div id="map-status" class="map-status" role="status">Загрузка карты…</div>
     </section>

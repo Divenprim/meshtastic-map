@@ -1,5 +1,49 @@
 function readRadioSettings(form) {
-  return Object.fromEntries(['heightA', 'heightB', 'frequency', 'linkBudget'].map(name => [name, form.elements[name].valueAsNumber]));
+  return {
+    ...Object.fromEntries(['heightA', 'heightB', 'frequency', 'linkBudget'].map(name => [name, form.elements[name].valueAsNumber])),
+    ...Object.fromEntries(['includeBuildings', 'roofA', 'roofB'].map(name => [name, form.elements[name].checked])),
+  };
+}
+
+async function sampleRadioPath(start, end, length, settings, signal) {
+  const building = settings.includeBuildings || settings.roofA || settings.roofB
+    ? await buildingData.inspect(start, end, length, settings, signal) : { state: 'off', roofs: [null, null], intervals: [] };
+  const base = radioModel.profileFractions(length);
+  const fractions = new Set(base);
+  const edgeStep = 0.1 / length;
+  for (const { from, to } of building.intervals) {
+    fractions.add(Math.max(0, from - edgeStep));
+    fractions.add(from);
+    fractions.add((from + to) / 2);
+    fractions.add(to);
+    fractions.add(Math.min(1, to + edgeStep));
+  }
+  const ordered = [...fractions].sort((a, b) => a - b);
+  const buildings = ordered.map(fraction => building.intervals.reduce((height, interval) =>
+    fraction >= interval.from && fraction <= interval.to ? Math.max(height, interval.height) : height, 0));
+  const elevations = await terrainData.sample(radioModel.traceFractions(start, end, ordered), signal);
+  return { elevations, fractions: ordered, buildings, building, baseStep: length / (base.length - 1) };
+}
+
+function analyzeRadioPath(samples, length, settings) {
+  const [roofA, roofB] = samples.building.roofs;
+  return radioModel.analyze(samples.elevations, length, settings.heightA + (roofA ?? 0), settings.heightB + (roofB ?? 0), settings.frequency, samples);
+}
+
+function describeBuildingData(building, settings, format) {
+  const text = [];
+  if (building.state === 'complete') text.push(building.intervals.length
+    ? 'Учтены высоты пересечённых контуров.' : 'В загруженных тайлах контуры вдоль трассы не найдены.');
+  if (building.state === 'partial') text.push('Данные о зданиях доступны для части трассы.');
+  if (building.state === 'unavailable') text.push('Тайлы зданий недоступны. Просвет рассчитан по рельефу.');
+  if (building.state === 'limited') text.push('Проверка зданий вдоль трассы ограничена 10 км и 12 тайлами.');
+  [settings.roofA, settings.roofB].forEach((enabled, index) => {
+    if (!enabled) return;
+    const height = building.roofs[index];
+    const name = ['A', 'B'][index];
+    text.push(height == null ? `Крыша ${name} не найдена. Высота антенны отсчитана от земли.` : `Крыша ${name} · около ${format.format(height)} м.`);
+  });
+  return text.join(' ');
 }
 
 function bindRadioProfile() {
@@ -8,6 +52,7 @@ function bindRadioProfile() {
   const form = document.querySelector('#radio-form');
   const status = document.querySelector('#radio-status');
   const result = document.querySelector('#radio-result');
+  const buildingStatus = document.querySelector('#profile-buildings');
   const chart = document.querySelector('#terrain-chart');
   const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
   let path = null;
@@ -23,6 +68,7 @@ function bindRadioProfile() {
     clearTimeout(pending);
     request?.abort();
     request = null;
+    buildingStatus.hidden = true;
 
     if (!path) {
       result.hidden = true;
@@ -48,7 +94,7 @@ function bindRadioProfile() {
   function setEndpoints(start, end) {
     settings.hidden = !start;
     panel.hidden = !start || !end;
-    path = panel.hidden ? null : { start, end, length: radioModel.distance(start, end), elevations: null };
+    path = panel.hidden ? null : { start, end, length: radioModel.distance(start, end), samples: null };
     scheduleCalculation();
   }
 
@@ -59,14 +105,16 @@ function bindRadioProfile() {
     const currentPath = path;
     const controller = new AbortController();
     request = controller;
-    const { heightA, heightB, frequency, linkBudget } = readRadioSettings(form);
+    const settings = readRadioSettings(form);
+    const mode = `${settings.includeBuildings}:${settings.roofA}:${settings.roofB}`;
     try {
       const { start, end, length } = currentPath;
-      const elevations = currentPath.elevations ?? await terrainData.sample(radioModel.profileTrace(start, end, length), controller.signal);
+      const samples = currentPath.mode === mode ? currentPath.samples : await sampleRadioPath(start, end, length, settings, controller.signal);
       controller.signal.throwIfAborted();
-      currentPath.elevations = elevations;
-      const analysis = radioModel.analyze(elevations, length, heightA, heightB, frequency);
-      showAnalysis(analysis, length, linkBudget);
+      currentPath.samples = samples;
+      currentPath.mode = mode;
+      const analysis = analyzeRadioPath(samples, length, settings);
+      showAnalysis(analysis, length, settings, samples);
     } catch (error) {
       if (!controller.signal.aborted) {
         result.hidden = true;
@@ -79,22 +127,24 @@ function bindRadioProfile() {
     }
   }
 
-  function showAnalysis(analysis, length, linkBudget) {
+  function showAnalysis(analysis, length, settings, samples) {
     const { profile, clearance, opticalClearance, weakestIndex, pathLoss } = analysis;
-    const verdict = radioModel.classifyLink(analysis, linkBudget);
+    const verdict = radioModel.classifyLink(analysis, settings.linkBudget);
     const verdicts = {
       blocked: 'Рельеф перекрывает прямую видимость.', fresnel: 'Рельеф входит в расчётную зону Френеля.',
-      budget: 'Бюджета линии не хватает даже в свободном пространстве.', clear: 'Расчётный просвет свободен от рельефа.',
+      'building-blocked': 'Здание перекрывает прямую видимость.', 'building-fresnel': 'Здание входит в расчётную зону Френеля.',
+      budget: 'Бюджета линии не хватает даже в свободном пространстве.', clear: 'Расчётный просвет свободен в пределах проверенных данных.',
     };
     writeStatus(verdicts[verdict], verdict === 'clear' ? 'clear' : 'obstacle');
 
-    const step = length / (profile.length - 1);
     document.querySelector('#optical-clearance').textContent = `${format.format(opticalClearance)} м`;
     document.querySelector('#fresnel-clearance').textContent = `${format.format(clearance)} м`;
-    document.querySelector('#weak-point').textContent = `${format.format(weakestIndex * step / 1000)} км`;
+    document.querySelector('#weak-point').textContent = `${format.format(profile[weakestIndex].fraction * length / 1000)} км`;
     document.querySelector('#path-loss').textContent = `${format.format(pathLoss)} дБ`;
-    document.querySelector('#link-margin').textContent = `${format.format(linkBudget - pathLoss)} дБ`;
-    document.querySelector('#sample-step').textContent = `${format.format(step)} м`;
+    document.querySelector('#link-margin').textContent = `${format.format(settings.linkBudget - pathLoss)} дБ`;
+    document.querySelector('#sample-step').textContent = `${format.format(samples.baseStep)} м`;
+    buildingStatus.textContent = describeBuildingData(samples.building, settings, format);
+    buildingStatus.hidden = !buildingStatus.textContent;
     drawChart(chart, profile, weakestIndex);
     result.hidden = false;
     result.inert = false;
@@ -109,7 +159,7 @@ function drawChart(canvas, profile, weakestIndex) {
   const min = Math.min(...profile.map(point => Math.min(point.terrain, point.fresnel)));
   const max = Math.max(...profile.map(point => Math.max(point.terrain, point.line)));
   const padding = Math.max(1, (max - min) * 0.1);
-  const x = index => 24 + index * (width - 48) / (profile.length - 1);
+  const x = index => 24 + profile[index].fraction * (width - 48);
   const y = value => 18 + (max + padding - value) * (height - 58) / (max - min + 2 * padding);
   ctx.fillStyle = '#142028';
   ctx.fillRect(0, 0, width, height);
@@ -120,15 +170,21 @@ function drawChart(canvas, profile, weakestIndex) {
     profile.forEach((point, index) => ctx.lineTo(x(index), y(point[key])));
   }
 
-  trace('terrain');
+  trace('ground');
   ctx.lineTo(x(profile.length - 1), height - 33);
   ctx.lineTo(x(0), height - 33);
   ctx.closePath();
   ctx.fillStyle = '#43565e';
   ctx.fill();
 
-  ctx.lineWidth = 3;
   trace('terrain');
+  for (let index = profile.length - 1; index >= 0; index--) ctx.lineTo(x(index), y(profile[index].ground));
+  ctx.closePath();
+  ctx.fillStyle = '#e99880';
+  ctx.fill();
+
+  ctx.lineWidth = 3;
+  trace('ground');
   ctx.strokeStyle = '#a7b9bf';
   ctx.stroke();
   trace('line');

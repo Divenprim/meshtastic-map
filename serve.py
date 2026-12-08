@@ -28,9 +28,11 @@ STATIC_FILES = {
     "/lora-logs.js": ("lora-logs.js", "text/javascript; charset=utf-8"),
     "/radio.js": ("radio.js", "text/javascript; charset=utf-8"),
     "/terrain.js": ("terrain.js", "text/javascript; charset=utf-8"),
+    "/buildings.js": ("buildings.js", "text/javascript; charset=utf-8"),
     "/profile.js": ("profile.js", "text/javascript; charset=utf-8"),
     "/access.js": ("access.js", "text/javascript; charset=utf-8"),
     "/vendor/maplibre-gl.js": ("vendor/maplibre-gl.js", "text/javascript; charset=utf-8"),
+    "/vendor/building-tile.js": ("vendor/building-tile.js", "text/javascript; charset=utf-8"),
     "/vendor/maplibre-gl.css": ("vendor/maplibre-gl.css", "text/css; charset=utf-8"),
 }
 

@@ -27,9 +27,10 @@ function bindAccessPanel(map, setDestination) {
   const labels = {
     clear: 'Свободный просвет и достаточный бюджет',
     fresnel: 'Рельеф входит в зону Френеля', blocked: 'Рельеф перекрывает луч',
+    'building-fresnel': 'Здание входит в зону Френеля', 'building-blocked': 'Здание перекрывает луч',
     budget: 'Недостаточный бюджет линии', unavailable: 'Данных высот недостаточно',
   };
-  const rank = { clear: 0, fresnel: 1, blocked: 2, budget: 3, unavailable: 4 };
+  const rank = { clear: 0, fresnel: 1, 'building-fresnel': 1, blocked: 2, 'building-blocked': 2, budget: 3, unavailable: 4 };
   let positions = [];
   let origin;
   let request;
@@ -37,7 +38,7 @@ function bindAccessPanel(map, setDestination) {
 
   map.addSource(layerId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: layerId, type: 'line', source: layerId, paint: {
-    'line-color': ['match', ['get', 'verdict'], 'clear', '#79e4bd', 'fresnel', '#f5ca87', '#ff977e'],
+    'line-color': ['match', ['get', 'verdict'], 'clear', '#79e4bd', ['fresnel', 'building-fresnel'], '#f5ca87', 'limited', '#a7b9bf', '#ff977e'],
     'line-width': 2.5, 'line-opacity': 0.8, 'line-dasharray': [3, 2],
   } });
 
@@ -83,11 +84,12 @@ function bindAccessPanel(map, setDestination) {
         const local = new AbortController();
         const signal = AbortSignal.any([controller.signal, local.signal]);
         try {
-          const elevations = await terrainData.sample(radioModel.profileTrace(start, candidate.coordinates, candidate.length), signal);
+          const samples = await sampleRadioPath(start, candidate.coordinates, candidate.length, settings, signal);
           signal.throwIfAborted();
-          const analysis = radioModel.analyze(elevations, candidate.length, settings.heightA, settings.heightB, settings.frequency);
+          const analysis = analyzeRadioPath(samples, candidate.length, settings);
           estimates.push({ ...candidate, verdict: radioModel.classifyLink(analysis, settings.linkBudget),
-            margin: settings.linkBudget - analysis.pathLoss, clearance: analysis.clearance });
+            margin: settings.linkBudget - analysis.pathLoss, clearance: analysis.clearance,
+            limited: ['partial', 'limited', 'unavailable'].includes(samples.building.state), buildingNote: describeBuildingData(samples.building, settings, format) });
         } catch {
           if (!controller.signal.aborted) estimates.push({ ...candidate, verdict: 'unavailable' });
         } finally {
@@ -104,23 +106,27 @@ function bindAccessPanel(map, setDestination) {
 
   function showEstimates(start, estimates, total) {
     estimates.sort((a, b) => rank[a.verdict] - rank[b.verdict] || a.length - b.length);
-    const features = estimates.filter(({ verdict }) => verdict !== 'unavailable').map(({ coordinates, verdict }) => ({
-      type: 'Feature', properties: { verdict }, geometry: radioModel.lineGeometry(radioModel.trace(start, coordinates, 20)),
+    const features = estimates.filter(({ verdict }) => verdict !== 'unavailable').map(({ coordinates, verdict, limited }) => ({
+      type: 'Feature', properties: { verdict: limited && verdict === 'clear' ? 'limited' : verdict },
+      geometry: radioModel.lineGeometry(radioModel.trace(start, coordinates, 20)),
     }));
     map.getSource(layerId).setData({ type: 'FeatureCollection', features });
-    const clear = estimates.filter(estimate => estimate.verdict === 'clear').length;
+    const clear = estimates.filter(estimate => estimate.verdict === 'clear' && !estimate.limited).length;
     status.textContent = `Ближайшие позиции · ${estimates.length} из ${total}. Свободный просвет и достаточный бюджет · ${clear}.`;
-    list.replaceChildren(...estimates.map(({ node, coordinates, length, verdict, margin, clearance }) => {
+    list.replaceChildren(...estimates.map(({ node, coordinates, length, verdict, margin, clearance, buildingNote, limited }) => {
       const row = document.createElement('li');
       const title = document.createElement('strong');
       title.textContent = `${node.name || `Узел ${node.id}`} · ${format.format(length / 1000)} км`;
       const conclusion = document.createElement('p');
-      conclusion.dataset.tone = verdict;
-      conclusion.textContent = labels[verdict];
+      conclusion.dataset.tone = limited && verdict === 'clear' ? 'limited' : verdict;
+      conclusion.textContent = limited && verdict === 'clear' ? 'Просвет свободен в пределах проверенных данных' : labels[verdict];
       const metrics = document.createElement('p');
       const observed = `Позиция · ${dateFormat.format(new Date(node.positionTime))}`;
       metrics.textContent = verdict === 'unavailable' ? observed
         : `Запас в свободном пространстве · ${format.format(margin)} дБ. Просвет Френеля · ${format.format(clearance)} м. ${observed}.`;
+      const buildingDetails = document.createElement('p');
+      buildingDetails.textContent = buildingNote ?? '';
+      buildingDetails.hidden = !buildingNote;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'text-button';
@@ -129,7 +135,7 @@ function bindAccessPanel(map, setDestination) {
         setDestination(new maplibregl.LngLat(coordinates.lng, coordinates.lat));
         document.querySelector('#radio-panel').scrollIntoView({ block: 'nearest' });
       });
-      row.append(title, conclusion, metrics, button);
+      row.append(title, conclusion, metrics, buildingDetails, button);
       return row;
     }));
     list.hidden = false;
