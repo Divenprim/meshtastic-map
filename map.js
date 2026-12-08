@@ -12,18 +12,11 @@ const distanceValue = document.querySelector('#distance-value');
 const points = [null, null];
 const coordinateFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const distanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const radioProfile = bindRadioProfile();
 let activePoint = 0;
 
 function describePoint({ lat, lng }) {
   return `${coordinateFormat.format(lat)}°; ${coordinateFormat.format(lng)}°`;
-}
-
-function distanceInKilometers(start, end) {
-  const radians = Math.PI / 180;
-  const latitudeTerm = Math.sin((end.lat - start.lat) * radians / 2) ** 2;
-  const longitudeTerm = Math.sin((end.lng - start.lng) * radians / 2) ** 2;
-  const haversine = latitudeTerm + longitudeTerm * Math.cos(start.lat * radians) * Math.cos(end.lat * radians);
-  return 6371.0088 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, haversine))));
 }
 
 function renderPoints() {
@@ -41,9 +34,8 @@ function renderPoints() {
   distance.hidden = !points.every(Boolean);
 
   if (!distance.hidden) {
-    const kilometers = distanceInKilometers(points[0].coordinates, points[1].coordinates);
-    const meters = Math.round(kilometers * 1000);
-    distanceValue.textContent = meters < 1000 ? `${distanceFormat.format(meters)} м` : `${distanceFormat.format(kilometers)} км`;
+    const meters = radioModel.distance(points[0].coordinates, points[1].coordinates);
+    distanceValue.textContent = meters < 999.5 ? `${distanceFormat.format(Math.round(meters))} м` : `${distanceFormat.format(meters / 1000)} км`;
   } else {
     distanceValue.textContent = '';
   }
@@ -66,6 +58,16 @@ function startMap() {
   map.dragRotate.disable();
   map.touchZoomRotate.disableRotation();
 
+  function updatePath() {
+    const [start, end] = points.map(point => point?.coordinates);
+    const features = start && end ? [{
+      type: 'Feature', properties: {}, geometry: radioModel.lineGeometry(radioModel.trace(start, end, 100)),
+    }] : [];
+    map.getSource('radio-path').setData({ type: 'FeatureCollection', features });
+    radioProfile.setEndpoints(start, end);
+    renderPoints();
+  }
+
   function setPoint(location) {
     const coordinates = location.wrap();
     const previous = points[activePoint];
@@ -82,7 +84,7 @@ function startMap() {
       points[activePoint] = { coordinates, marker };
       if (!points[1 - activePoint]) activePoint = 1 - activePoint;
     }
-    renderPoints();
+    updatePath();
   }
 
   function showRussia(duration) {
@@ -96,6 +98,10 @@ function startMap() {
   });
 
   map.once('load', () => {
+    map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'radio-path', type: 'line', source: 'radio-path', paint: {
+      'line-color': '#f5ca87', 'line-width': 3, 'line-dasharray': [2, 1.4],
+    } });
     ready = true;
     showRussia(0);
     statusMessage.hidden = true;
@@ -120,7 +126,7 @@ function startMap() {
     points.forEach(point => point?.marker.remove());
     points.fill(null);
     activePoint = 0;
-    renderPoints();
+    updatePath();
   });
 }
 

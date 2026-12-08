@@ -96,7 +96,26 @@ h2 { font-size: 1.05rem; }
 .distance { margin-top: 1.15rem; padding-top: .85rem; border-top: 1px solid var(--stroke); }
 .distance p { color: var(--muted); font-size: .875rem; }
 .distance output { display: block; margin-top: .2rem; font-size: 1.75rem; font-variant-numeric: tabular-nums; }
-.panel-note { padding-top: 1.25rem; margin-top: auto; font-size: .875rem; color: var(--muted); }
+.radio-panel { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--stroke); }
+.radio-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin-top: .75rem; }
+.radio-fields label { display: grid; align-content: end; gap: .25rem; color: var(--muted); font-size: .875rem; }
+.radio-fields input { min-width: 0; width: 100%; padding: .4rem; border: 1px solid var(--stroke); border-radius: .4rem; background: var(--surface); color: inherit; font: inherit; }
+.radio-fields input:focus-visible { outline: 2px solid var(--mint); }
+.primary-button { width: 100%; margin-top: .75rem; padding: .5rem; border: 0; border-radius: .45rem; color: #0e211b; background: var(--mint); font-weight: 650; }
+#radio-status { margin-top: .75rem; font-size: .875rem; font-weight: 600; }
+#radio-status[data-tone="clear"] { color: var(--mint); }
+#radio-status[data-tone="obstacle"] { color: var(--sand); }
+#terrain-chart { display: block; width: 100%; height: auto; margin: .55rem 0 .4rem; }
+.profile-legend { display: flex; flex-wrap: wrap; gap: .2rem .65rem; font-size: .8rem; color: var(--muted); }
+.profile-legend span::before { content: ''; display: inline-block; width: .65rem; height: .16rem; margin-right: .25rem; vertical-align: middle; background: #a7b9bf; }
+.profile-legend span:nth-child(2)::before { background: var(--mint); }
+.profile-legend span:nth-child(3)::before { background: var(--sand); }
+.radio-metrics { margin: .65rem 0 0; font-size: .875rem; }
+.radio-metrics div { display: flex; justify-content: space-between; gap: .6rem; padding: .35rem 0; border-bottom: 1px solid var(--stroke); }
+.radio-metrics dt { color: var(--muted); }
+.radio-metrics dd { margin: 0; white-space: nowrap; }
+.radio-note { margin-top: .65rem; font-size: .875rem; color: var(--muted); }
+.radio-note a { color: var(--mint); }
 
 .map-region, #map { position: relative; min-width: 0; min-height: 0; width: 100%; height: 100%; }
 .map-region { background: #28354c; }
