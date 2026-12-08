@@ -134,12 +134,18 @@ h2 { font-size: 1.05rem; }
 .route-fields label { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); align-items: center; gap: .45rem; color: var(--muted); font-size: .875rem; }
 .route-fields :is(input, select) { width: 100%; padding: .3rem; color: #eef5f3; background: var(--surface); border: 1px solid var(--stroke); border-radius: .35rem; font: inherit; }
 #route-status { margin-top: .65rem; font-size: .875rem; }
+#route-diagnostics { display: grid; gap: .35rem; margin-top: .6rem; color: var(--muted); font-size: .875rem; }
+#route-show-reachable { accent-color: #8befff; }
+#route-reachable { color: #8befff; }
+#route-frontier { color: #f5ca87; }
 #route-result { margin-top: .55rem; font-size: .875rem; }
 #route-result ol { margin: .25rem 0 .6rem; padding-left: 1.3rem; overflow-wrap: anywhere; }
 #route-result li + li { margin-top: .15rem; }
 #route-result small { color: var(--muted); }
 .route-primary-label { color: #8befff; }
 .route-alternative-label { color: #f5ca87; }
+#route-critical { overflow-wrap: anywhere; color: var(--muted); }
+#route-critical[data-critical="true"] { color: #ffae99; }
 .node-popup .link-reports { margin: .55rem 0 0; padding-left: 1.15rem; color: var(--muted); }
 .link-reports li + li { margin-top: .35rem; }
 .node-popup .maplibregl-popup-content { padding: .8rem 1rem; color: #eef5f3; background: #142028; border: 1px solid var(--stroke); font: .875rem/1.45 "Segoe UI", system-ui, sans-serif; }

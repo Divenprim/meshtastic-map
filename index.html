@@ -84,6 +84,11 @@
             <label>Макс. ретрансляций <input id="route-hop-limit" type="number" min="0" max="7" step="1" value="3" required></label>
           </div>
           <p id="route-status" role="status"></p>
+          <div id="route-diagnostics" hidden>
+            <label><input id="route-show-reachable" type="checkbox" checked> Достижимые узлы на карте</label>
+            <p id="route-reachable" role="status"></p>
+            <p id="route-frontier" hidden></p>
+          </div>
           <div id="route-result" hidden>
             <p class="route-primary-label">Кратчайшая цепочка</p>
             <ol id="route-primary"></ol>
@@ -91,6 +96,7 @@
               <p class="route-alternative-label">Другой вариант</p>
               <ol id="route-alternative-steps"></ol>
             </div>
+            <p id="route-critical"></p>
           </div>
           <p class="radio-note">Звенья могли наблюдаться в разное время. Доставка зависит от доступности узлов и совместимости настроек.</p>
         </section>
