@@ -18,6 +18,7 @@
   <script defer src="lora-logs.js"></script>
   <script defer src="nodes.js"></script>
   <script defer src="access.js"></script>
+  <script defer src="trip.js"></script>
   <script defer src="map.js"></script>
 </head>
 <body>
@@ -27,10 +28,15 @@
         <div class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <h1 id="title">Карта Meshtastic</h1>
       </header>
+      <nav class="work-modes" aria-label="Режим карты">
+        <button type="button" data-mode="trip" aria-pressed="true">Маршрут</button>
+        <button type="button" data-mode="profile" aria-pressed="false">Профиль</button>
+        <button type="button" data-mode="data" aria-pressed="false">Данные</button>
+      </nav>
 
       <section class="point-panel" aria-labelledby="points-title">
         <div class="section-heading">
-          <h2 id="points-title">Точки на карте</h2>
+          <h2 id="points-title">Точки A и B</h2>
           <button id="clear" class="text-button" type="button" disabled>Сбросить</button>
         </div>
         <p id="instructions">Нажмите на карту, чтобы поставить точку A.</p>
@@ -44,14 +50,38 @@
             <span><strong>Куда</strong><small id="point-b">Выбрать на карте</small></span>
           </button>
         </div>
-        <button id="use-center" class="text-button center-button" type="button" disabled>Поставить в центр карты</button>
+        <div class="point-actions">
+          <button id="moscow-podolsk" class="preset-button" type="button" disabled>Москва — Подольск</button>
+          <button id="use-center" class="text-button" type="button" disabled>В центр карты</button>
+        </div>
         <div id="distance" class="distance" hidden>
           <p>Расстояние по прямой</p>
           <output id="distance-value" aria-live="polite"></output>
         </div>
       </section>
-      <section id="radio-settings" class="radio-panel" aria-labelledby="radio-settings-title" hidden>
-        <h2 id="radio-settings-title">Параметры радио</h2>
+      <section id="trip-panel" class="trip-panel" data-workspace="trip" aria-labelledby="trip-title">
+        <h2 id="trip-title">Расчётный маршрут</h2>
+        <div class="trip-result-card">
+          <p id="trip-status" role="status">Укажите начало и конец</p>
+          <p id="trip-detail">Поставьте A и B на карте или откройте контрольную пару.</p>
+          <ul id="trip-failures" hidden></ul>
+          <div id="trip-summary" hidden>
+            <ol id="trip-steps"></ol>
+            <p id="trip-evidence"></p>
+            <button id="trip-profile" class="text-button" type="button">Открыть прямой профиль A–B</button>
+          </div>
+        </div>
+        <details id="trip-options" class="settings-disclosure" hidden>
+          <summary>Параметры цепочки</summary>
+          <div class="radio-fields">
+            <label>Лимит ретрансляций <input id="trip-hop-limit" type="number" min="0" max="7" step="1" value="3" required></label>
+            <label>Антенны узлов, м <input id="trip-relay-height" type="number" min="0" max="1000" step="0.1" value="15" required></label>
+          </div>
+          <p class="radio-note">Высота узлов над землёй задаётся как допущение для расчёта. Позиции берутся из ONEmesh за последние 7 дней.</p>
+        </details>
+      </section>
+      <details id="radio-settings" class="settings-disclosure" hidden>
+        <summary>Параметры радио</summary>
         <form id="radio-form">
           <div class="radio-fields">
             <label>Антенна A, м <input name="heightA" type="number" min="0" max="1000" step="0.1" value="2" required></label>
@@ -65,8 +95,8 @@
             <label><input name="roofB" type="checkbox"> Антенна B на крыше</label>
           </div>
         </form>
-      </section>
-      <section class="nodes-panel" aria-labelledby="nodes-title">
+      </details>
+      <section class="nodes-panel mode-hidden" data-workspace="data" aria-labelledby="nodes-title">
         <div class="section-heading">
           <h2 id="nodes-title">Узлы ONEmesh</h2>
           <button id="refresh-nodes" class="text-button" type="button" hidden>Обновить</button>
@@ -74,16 +104,17 @@
         <label id="nodes-toggle" hidden><input id="show-nodes" type="checkbox" checked> Показать узлы на карте</label>
         <p id="nodes-status" role="status">Для загрузки узлов запустите <code>start-map.cmd</code>.</p>
         <div id="neighbor-links" hidden>
-          <label><input id="show-links" type="checkbox"> Отчёты о соседях</label>
+          <label><input id="show-links" type="checkbox"> Линии из отчётов о соседях</label>
           <label id="link-age-label" hidden>Давность <select id="link-age">
             <option value="1">24 часа</option>
             <option value="7" selected>7 дней</option>
             <option value="30">30 дней</option>
           </select></label>
           <p id="links-status" role="status" hidden></p>
+          <p class="radio-note">Отчёты описывают отдельные приёмы. В источнике транспорт этих пакетов не указан.</p>
         </div>
       </section>
-      <section id="access-panel" class="nodes-panel" aria-labelledby="access-title" hidden>
+      <section id="access-panel" class="nodes-panel mode-hidden" data-workspace="profile" aria-labelledby="access-title" hidden>
         <h2 id="access-title">Доступ из A</h2>
         <label id="access-toggle"><input id="show-access" type="checkbox"> Оценивать прямую связь</label>
         <div id="access-controls" hidden>
@@ -96,7 +127,7 @@
           <p class="radio-note">Для всех узлов применяются настройки B. Зелёная линия означает свободный расчётный просвет и достаточный бюджет. Жёлтая — ограничение зоны Френеля, красная — перекрытый луч или недостаточный бюджет. Серая — просвет свободен по доступным данным, но здания проверены лишь частично.</p>
         </div>
       </section>
-      <section class="nodes-panel" aria-labelledby="lora-title">
+      <section class="nodes-panel mode-hidden" data-workspace="data" aria-labelledby="lora-title">
         <h2 id="lora-title">Прямой приём LoRa</h2>
         <label id="log-file-label">Открыть журнал <input id="lora-log-file" type="file" accept=".jsonl,.ndjson"></label>
         <p id="lora-import-status" role="status">Файл JSONL обрабатывается в браузере.</p>
@@ -133,7 +164,7 @@
           <p class="radio-note">Звенья могли наблюдаться в разное время. Доставка зависит от доступности узлов и совместимости настроек.</p>
         </section>
       </section>
-      <section id="radio-panel" class="radio-panel" aria-labelledby="radio-title" hidden>
+      <section id="radio-panel" class="radio-panel mode-hidden" data-workspace="profile" aria-labelledby="radio-title" hidden>
         <h2 id="radio-title">Прямая радиолиния LoRa</h2>
         <p id="radio-status" role="status"></p>
         <p id="profile-buildings" class="radio-note" hidden></p>
@@ -152,6 +183,7 @@
         <p class="radio-note">Высота задаётся над землёй или над выбранной крышей. Высоты зданий и запас в свободном пространстве — оценки. Растительность и помехи требуют отдельной проверки.</p>
         <p class="radio-note">Данные рельефа — <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Mapzen Terrain Tiles</a>.</p>
       </section>
+      <p id="profile-placeholder" class="radio-note mode-hidden" data-workspace="profile">Поставьте две точки, чтобы увидеть профиль трассы.</p>
     </aside>
 
     <section class="map-region" aria-label="Интерактивная карта">
@@ -162,6 +194,9 @@
         <button id="buildings-3d" type="button" aria-pressed="false" title="Показывает здания при масштабе улиц" disabled>Здания 3D</button>
       </nav>
       <div id="map-status" class="map-status" role="status">Загрузка карты…</div>
+      <div id="trip-legend" class="trip-legend" hidden>
+        <span>Расчётный просвет</span><span>Ограниченный просвет или данные</span><span>Отклонённое расчётное звено</span>
+      </div>
     </section>
   </main>
 </body>

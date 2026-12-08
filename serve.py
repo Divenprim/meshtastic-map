@@ -31,6 +31,7 @@ STATIC_FILES = {
     "/buildings.js": ("buildings.js", "text/javascript; charset=utf-8"),
     "/profile.js": ("profile.js", "text/javascript; charset=utf-8"),
     "/access.js": ("access.js", "text/javascript; charset=utf-8"),
+    "/trip.js": ("trip.js", "text/javascript; charset=utf-8"),
     "/vendor/maplibre-gl.js": ("vendor/maplibre-gl.js", "text/javascript; charset=utf-8"),
     "/vendor/building-tile.js": ("vendor/building-tile.js", "text/javascript; charset=utf-8"),
     "/vendor/maplibre-gl.css": ("vendor/maplibre-gl.css", "text/css; charset=utf-8"),

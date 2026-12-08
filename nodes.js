@@ -10,6 +10,8 @@ function bindNodeLayer(map, setPoint, onPositions) {
   const roles = ['CLIENT', 'CLIENT_MUTE', 'ROUTER', 'ROUTER_CLIENT', 'REPEATER', 'TRACKER', 'SENSOR', 'TAK', 'CLIENT_HIDDEN', 'LOST_AND_FOUND', 'TAK_TRACKER', 'ROUTER_LATE', 'CLIENT_BASE'];
   const popup = new maplibregl.Popup({ className: 'node-popup', offset: 10, closeOnClick: false });
   const dateLabel = value => value ? dateFormat.format(new Date(value)) : 'время неизвестно';
+  let positionsById = new Map();
+  let receptionCount = new Map();
 
   map.addSource('onemesh', {
     type: 'geojson', data: { type: 'FeatureCollection', features: [] }, cluster: true, clusterRadius: 40, clusterMaxZoom: 12,
@@ -43,27 +45,38 @@ function bindNodeLayer(map, setPoint, onPositions) {
     const position = new maplibregl.LngLat(lng + 360 * Math.round((longitude - lng) / 360), lat);
     const { id, name, role, positionTime } = feature.properties;
     const content = document.createElement('div');
+    const source = document.createElement('p');
+    source.className = 'node-card-source';
+    source.textContent = 'Публичная позиция ONEmesh';
     const title = document.createElement('h3');
     title.textContent = name || `Узел ${id}`;
-    const details = document.createElement('p');
     const hex = Number(id).toString(16).padStart(8, '0');
-    details.textContent = `!${hex} · ${roles[role] ?? 'роль неизвестна'}`;
-    const timestamp = document.createElement('p');
-    timestamp.textContent = `Позиция · ${dateLabel(positionTime)}`;
+    const details = document.createElement('dl');
+    details.className = 'node-card-data';
+    for (const [label, value] of [['ID', `!${hex}`], ['Роль', roles[role] ?? 'Неизвестна'], ['Позиция', dateLabel(positionTime)],
+      ['Координаты', `${lat.toFixed(5)}, ${lng.toFixed(5)}`], ['Отчётов приёма за 7 дней', String(receptionCount.get(id) ?? 0)]]) {
+      const row = document.createElement('div');
+      const key = document.createElement('dt');
+      const data = document.createElement('dd');
+      key.textContent = label;
+      data.textContent = value;
+      row.append(key, data);
+      details.append(row);
+    }
     const actions = document.createElement('div');
     actions.className = 'node-popup-actions';
     ['A', 'B'].forEach((letter, index) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'text-button';
-      button.textContent = `Выбрать как ${letter}`;
+      button.className = 'preset-button';
+      button.textContent = `Точка ${letter}`;
       button.addEventListener('click', () => {
-        setPoint(position, index);
+        setPoint(position, index, null, name || `Узел !${hex}`);
         popup.remove();
       });
       actions.append(button);
     });
-    content.append(title, details, timestamp, actions);
+    content.append(source, title, details, actions);
     popup.setLngLat(position).setDOMContent(content).addTo(map);
   }
 
@@ -100,6 +113,11 @@ function bindNodeLayer(map, setPoint, onPositions) {
       if (!response.ok) throw new Error(`ONEmesh HTTP ${response.status}`);
       const { nodes, neighborReports } = await response.json();
       const recentFrom = Date.now() - 7 * 86400000;
+      positionsById = new Map(nodes.map(node => [node.id, node]));
+      receptionCount = new Map();
+      for (const report of reportsInPeriod(neighborReports, '7')) {
+        receptionCount.set(report.to, (receptionCount.get(report.to) ?? 0) + 1);
+      }
       map.getSource('onemesh').setData({ type: 'FeatureCollection', features: nodes.map(node => ({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [node.longitude, node.latitude] },
@@ -130,6 +148,13 @@ function bindNodeLayer(map, setPoint, onPositions) {
 
   return {
     handleClick,
+    openById(id, longitude) {
+      const node = positionsById.get(id);
+      if (!node) return false;
+      reportedLinks.closePopup();
+      openNode({ geometry: { coordinates: [node.longitude, node.latitude] }, properties: node }, longitude);
+      return true;
+    },
     closePopup() {
       popup.remove();
       reportedLinks.closePopup();

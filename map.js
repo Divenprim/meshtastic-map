@@ -8,6 +8,9 @@ const centerButton = document.querySelector('#use-center');
 const russiaButton = document.querySelector('#russia');
 const worldButton = document.querySelector('#world');
 const buildingsButton = document.querySelector('#buildings-3d');
+const corridorButton = document.querySelector('#moscow-podolsk');
+const modeButtons = [...document.querySelectorAll('[data-mode]')];
+const workspaces = [...document.querySelectorAll('[data-workspace]')];
 const distance = document.querySelector('#distance');
 const distanceValue = document.querySelector('#distance-value');
 const points = [null, null];
@@ -24,7 +27,7 @@ function renderPoints() {
   pointButtons.forEach((button, index) => {
     const point = points[index];
     button.setAttribute('aria-pressed', String(index === activePoint));
-    pointReadouts[index].textContent = point ? describePoint(point.coordinates) : 'Выбрать на карте';
+    pointReadouts[index].textContent = point ? point.name || describePoint(point.coordinates) : 'Выбрать на карте';
   });
 
   const letter = pointLabels[activePoint];
@@ -60,6 +63,8 @@ function startMap() {
   map.touchZoomRotate.disableRotation();
   let routePanel;
   let accessPanel;
+  let tripPanel;
+  let mode = 'trip';
 
   function updatePath() {
     const [start, end] = points.map(point => point?.coordinates);
@@ -70,10 +75,12 @@ function startMap() {
     radioProfile.setEndpoints(start, end);
     routePanel.setPoints(points);
     accessPanel.setOrigin(start);
+    tripPanel.setEndpoints(start, end);
+    document.querySelector('#profile-placeholder').hidden = Boolean(start && end);
     renderPoints();
   }
 
-  function setPoint(location, index = activePoint, routeNodeId = null) {
+  function setPoint(location, index = activePoint, routeNodeId = null, name = '') {
     activePoint = index;
     const previous = points[index];
     if (!location) {
@@ -87,6 +94,7 @@ function startMap() {
       previous.marker.setLngLat(coordinates);
       previous.coordinates = coordinates;
       previous.routeNodeId = routeNodeId;
+      previous.name = name;
     } else {
       const element = document.createElement('span');
       element.className = 'map-marker';
@@ -94,7 +102,7 @@ function startMap() {
       element.textContent = pointLabels[index];
       element.setAttribute('aria-hidden', 'true');
       const marker = new maplibregl.Marker({ element, draggable: true, clickTolerance: 4 }).setLngLat(coordinates).addTo(map);
-      const point = { coordinates, marker, routeNodeId };
+      const point = { coordinates, marker, routeNodeId, name };
       points[index] = point;
       element.addEventListener('click', event => event.stopPropagation());
       const updateDraggedPoint = () => {
@@ -102,6 +110,7 @@ function startMap() {
         if (next.lng === point.coordinates.lng && next.lat === point.coordinates.lat) return;
         point.coordinates = next;
         point.routeNodeId = null;
+        point.name = '';
         updatePath();
       };
       marker.on('drag', updateDraggedPoint);
@@ -130,6 +139,23 @@ function startMap() {
     map.easeTo({ center, zoom, pitch: 52 });
   }
 
+  function setMode(nextMode) {
+    mode = nextMode;
+    for (const button of modeButtons) button.setAttribute('aria-pressed', String(mode === button.dataset.mode));
+    for (const workspace of workspaces) workspace.classList.toggle('mode-hidden', workspace.dataset.workspace !== mode);
+    const show = (ids, value) => {
+      for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', value ? 'visible' : 'none');
+    };
+    show(['radio-path', 'onemesh-access-estimates'], mode === 'profile');
+    show(['onemesh-nodes'], mode !== 'trip' && document.querySelector('#show-nodes').checked);
+    show(['onemesh-clusters', 'onemesh-cluster-labels'], mode === 'data' && document.querySelector('#show-nodes').checked);
+    show(['onemesh-neighbor-links'], mode === 'data' && document.querySelector('#show-links').checked);
+    show(['direct-lora-links'], mode === 'data' && document.querySelector('#show-lora-links').checked);
+    show(['lora-routes-outline', 'lora-routes-primary', 'lora-routes-alternative', 'lora-route-diagnostics-nodes'], mode === 'data');
+    tripPanel.setActive(mode === 'trip');
+    document.querySelector('.panel').scrollTop = 0;
+  }
+
   let ready = false;
   map.on('error', () => {
     if (!ready) statusMessage.textContent = 'Не удалось загрузить карту. Проверьте подключение и обновите страницу.';
@@ -142,23 +168,45 @@ function startMap() {
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85,
       } }, map.getStyle().layers.find(layer => layer.type === 'symbol')?.id);
     accessPanel = bindAccessPanel(map, position => setPoint(position, 1));
-    const nodes = bindNodeLayer(map, setPoint, accessPanel.setNodes);
+    const nodes = bindNodeLayer(map, setPoint, positions => {
+      accessPanel.setNodes(positions);
+      tripPanel.setNodes(positions);
+    });
     map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'radio-path', type: 'line', source: 'radio-path', paint: {
       'line-color': '#f5ca87', 'line-width': 3, 'line-dasharray': [2, 1.4],
     } });
     routePanel = bindRoutePanel(map, setPoint);
     const radioLogs = bindRadioLogs(map, setPoint, (positions, reports, synthetic) => routePanel.setData(positions, reports, points, synthetic));
+    tripPanel = bindTripPanel(map, () => setMode('profile'));
+    setMode('trip');
     ready = true;
     showRussia(0);
     statusMessage.hidden = true;
-    for (const button of [...pointButtons, centerButton, russiaButton, worldButton, buildingsButton]) button.disabled = false;
+    for (const button of [...pointButtons, centerButton, russiaButton, worldButton, buildingsButton, corridorButton]) button.disabled = false;
     map.on('click', event => {
-      if (radioLogs.handleClick(event)) {
+      if (mode === 'trip') {
+        const [node] = map.queryRenderedFeatures(event.point, { layers: ['trip-node'] });
+        if (node && nodes?.openById(node.properties.nodeId, event.lngLat.lng)) return;
+      }
+      if (mode === 'data' && radioLogs.handleClick(event)) {
         nodes?.closePopup();
         return;
       }
       if (!nodes?.handleClick(event)) setPoint(event.lngLat);
+    });
+    modeButtons.forEach(button => button.addEventListener('click', () => {
+      nodes?.closePopup();
+      setMode(button.dataset.mode);
+    }));
+    corridorButton.addEventListener('click', () => {
+      setMode('trip');
+      const a = new maplibregl.LngLat(37.6204, 55.7540);
+      const b = new maplibregl.LngLat(37.545563, 55.430866);
+      setPoint(a, 0, null, 'Москва · Красная площадь');
+      setPoint(b, 1, null, 'Подольск · площадь Ленина');
+      if (buildingsButton.getAttribute('aria-pressed') === 'true') setBuildingView(false);
+      map.fitBounds(new maplibregl.LngLatBounds().extend(a).extend(b), { padding: 68, maxZoom: 15, duration: 450 });
     });
     centerButton.addEventListener('click', () => setPoint(map.getCenter()));
     russiaButton.addEventListener('click', () => showRussia(850));
