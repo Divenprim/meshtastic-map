@@ -132,9 +132,9 @@ h2 { font-size: 1.05rem; }
 .coverage-key [data-coverage-kind="clear"] { --swatch: #51d6a0; }
 .coverage-key [data-coverage-kind="fresnel"] { --swatch: #ffcc66; }
 .coverage-key [data-coverage-kind="unknown"] { --swatch: #a8abb9; }
-.radio-fields .coverage-neighbors { grid-column: 1 / -1; display: flex; align-items: center; }
-.radio-fields .coverage-neighbors input { flex: 0 0 auto; width: .95rem; height: .95rem; padding: 0; margin: 0; accent-color: var(--mint); }
 #coverage-status { margin-top: .65rem; }
+#coverage-continue { margin-top: .45rem; }
+.coverage-route { margin-top: .55rem; padding: .65rem; border: 1px solid #3c6068; border-radius: .55rem; background: #183137; overflow-wrap: anywhere; }
 .journal-closed, .journal-open .trip-result-card, .journal-open #trip-options { display: none; }
 .previewing-trip .point-panel, .previewing-trip #radio-settings, .previewing-trip #access-panel,
 .previewing-trip .map-marker:not(.preview-marker) { display: none; }

@@ -298,6 +298,24 @@ function tripProfileCache() {
     return JSON.stringify([point.lng.toFixed(7), point.lat.toFixed(7), height, Boolean(roof), altitude ?? null]);
   }
 
+  function endpoints(start, end, positions, settings) {
+    return [start, end].map((point, index) => {
+      const roof = index === 0 ? settings.roofA : settings.roofB;
+      const height = index === 0 ? settings.heightA : settings.heightB;
+      return signature(point, height, roof, settings.useNodeHeights && !roof ? positions[index]?.altitudeMsl : null);
+    }).sort();
+  }
+
+  function lookup(start, end, positions, settings, now = Date.now()) {
+    const key = JSON.stringify([scope(settings), settings.frequency, ...endpoints(start, end, positions, settings)]);
+    const entry = entries.get(key);
+    if (!entry || now - entry.time >= lifetime) {
+      entries.delete(key);
+      return null;
+    }
+    return entry.result;
+  }
+
   function prepare(graph, settings, relayHeight, now = Date.now()) {
     const optionKey = scope(settings);
     const positions = new Map();
@@ -344,11 +362,7 @@ function tripProfileCache() {
     const result = { allowed: !reason, tight: Boolean(limitNote), reason, margin: settings.linkBudget - analysis.pathLoss,
       limitNote, frequency: settings.frequency, clearance: analysis.clearance, buildingsIncomplete, buildingsRetryable };
     if (buildingState !== 'partial' && buildingState !== 'unavailable') {
-      const [first, second] = [start, end].map((point, index) => {
-        const roof = index === 0 ? settings.roofA : settings.roofB;
-        const height = index === 0 ? settings.heightA : settings.heightB;
-        return signature(point, height, roof, settings.useNodeHeights && !roof ? positions[index]?.altitudeMsl : null);
-      }).sort();
+      const [first, second] = endpoints(start, end, positions, settings);
       const optionKey = scope(settings);
       const key = JSON.stringify([optionKey, settings.frequency, first, second]);
       entries.delete(key);
@@ -358,7 +372,7 @@ function tripProfileCache() {
     return result;
   }
 
-  return { prepare, record };
+  return { prepare, record, lookup };
 }
 
 function bindTripPanel(map, openProfile, framePath, profiles) {

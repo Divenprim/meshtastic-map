@@ -286,7 +286,7 @@ function startMap() {
     tripPanel = bindTripPanel(map, openTraceProfile, framePath, checkedProfiles);
     coveragePanel = bindCoveragePanel(map, (from, to, data, settings, name, reason) => {
       openTraceProfile({ ...from, name }, { ...to, name: 'Точка на карте' }, [data, null], settings, { reason }, 'coverage');
-    }, framePath);
+    }, framePath, checkedProfiles);
     journalButton.addEventListener('click', () => {
       journalMode = !journalMode;
       setMode('trip');

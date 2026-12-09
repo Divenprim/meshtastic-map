@@ -32,6 +32,7 @@ STATIC_FILES = {
     "/profile.js": ("profile.js", "text/javascript; charset=utf-8"),
     "/access.js": ("access.js", "text/javascript; charset=utf-8"),
     "/coverage.js": ("coverage.js", "text/javascript; charset=utf-8"),
+    "/coverage-reach.js": ("coverage-reach.js", "text/javascript; charset=utf-8"),
     "/trip.js": ("trip.js", "text/javascript; charset=utf-8"),
     "/vendor/maplibre-gl.js": ("vendor/maplibre-gl.js", "text/javascript; charset=utf-8"),
     "/vendor/building-tile.js": ("vendor/building-tile.js", "text/javascript; charset=utf-8"),
