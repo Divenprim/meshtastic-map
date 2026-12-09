@@ -54,13 +54,27 @@
           <button id="moscow-podolsk" class="preset-button" type="button" disabled>Москва — Подольск</button>
           <button id="use-center" class="text-button" type="button" disabled>В центр карты</button>
         </div>
+        <details id="point-search" class="settings-disclosure" data-workspace="trip">
+          <summary>Найти город или узел</summary>
+          <form id="search-form" class="search-form">
+            <label for="search-query" class="visually-hidden">Название города или узла</label>
+            <input id="search-query" type="search" placeholder="Например, Подольск" minlength="2" maxlength="120" required>
+            <button type="submit" class="preset-button">Найти</button>
+          </form>
+          <p id="search-status" class="radio-note" role="status"></p>
+          <ul id="search-results" class="search-results" hidden></ul>
+          <p class="radio-note">Города — <a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener">Open-Meteo / GeoNames</a>.</p>
+        </details>
         <div id="distance" class="distance" hidden>
           <p>Расстояние по прямой</p>
           <output id="distance-value" aria-live="polite"></output>
         </div>
       </section>
       <section id="trip-panel" class="trip-panel" data-workspace="trip" aria-labelledby="trip-title">
-        <h2 id="trip-title">Расчётный маршрут</h2>
+        <div class="section-heading">
+          <h2 id="trip-title">Маршрут</h2>
+          <button id="trip-source" class="text-button" type="button" aria-controls="route-panel" hidden>По журналу LoRa</button>
+        </div>
         <div class="trip-result-card">
           <p id="trip-status" role="status">Укажите начало и конец</p>
           <p id="trip-detail">Поставьте A и B на карте или откройте контрольную пару.</p>
@@ -140,7 +154,8 @@
           </select></label>
           <p id="lora-links-status" role="status"></p>
         </div>
-        <section id="route-panel" aria-labelledby="route-title" hidden>
+      </section>
+      <section id="route-panel" class="nodes-panel mode-hidden" data-workspace="trip" aria-labelledby="route-title" hidden>
           <h3 id="route-title">Цепочка по журналу</h3>
           <div class="route-fields">
             <label>Узел A <select id="route-start"></select></label>
@@ -163,10 +178,15 @@
             <p id="route-critical"></p>
           </div>
           <p class="radio-note">Звенья могли наблюдаться в разное время. Доставка зависит от доступности узлов и совместимости настроек.</p>
-        </section>
       </section>
       <section id="radio-panel" class="radio-panel mode-hidden" data-workspace="profile" aria-labelledby="radio-title" hidden>
         <h2 id="radio-title">Прямая радиолиния LoRa</h2>
+        <div id="profile-trip-link" class="profile-observation" hidden>
+          <strong id="profile-trip-title"></strong>
+          <p id="profile-trip-note"></p>
+          <button id="profile-trip-back" class="text-button" type="button">Вернуться к маршруту</button>
+        </div>
+        <p id="profile-position" class="radio-note" hidden></p>
         <div id="profile-observation" class="profile-observation" hidden>
           <strong id="profile-observation-title"></strong>
           <p id="profile-observation-source"></p>

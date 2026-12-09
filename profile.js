@@ -114,11 +114,16 @@ function bindRadioProfile() {
     pending = setTimeout(calculate, 220);
   }
 
-  function setEndpoints(start, end, positions) {
+  function setEndpoints(start, end, positions, antennaSettings = null) {
     observation.hidden = true;
     settings.hidden = !start;
     panel.hidden = !start || !end;
-    path = panel.hidden ? null : { start, end, positions, length: radioModel.distance(start, end), samples: null };
+    path = panel.hidden ? null : { start, end, positions, antennaSettings, length: radioModel.distance(start, end), samples: null };
+    const accuracy = document.querySelector('#profile-position');
+    const items = positions.flatMap((position, index) => position?.heightSource === 'ONEmesh'
+      ? [`${['A', 'B'][index]} · ${describeOnemeshPosition(position)}`] : []);
+    accuracy.hidden = !items.length;
+    accuracy.textContent = items.length ? `${items.join(' · ')}. Размер ячейки дан с севера на юг. Рельеф и здания проверяются по опубликованной точке.` : '';
     scheduleCalculation();
   }
 
@@ -129,7 +134,7 @@ function bindRadioProfile() {
     const currentPath = path;
     const controller = new AbortController();
     request = controller;
-    const settings = readRadioSettings(form);
+    const settings = { ...readRadioSettings(form), ...currentPath.antennaSettings };
     const mode = `${settings.includeBuildings}:${settings.roofA}:${settings.roofB}`;
     try {
       const { start, end, length } = currentPath;

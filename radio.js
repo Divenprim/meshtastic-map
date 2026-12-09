@@ -1,3 +1,52 @@
+const radioRegions = new Map([
+  [1, ['US', 902, 928]], [2, ['EU_433', 433, 434]], [3, ['EU_868', 869.4, 869.65]],
+  [4, ['CN', 470, 510]], [5, ['JP', 920.5, 923.5]], [6, ['ANZ', 915, 928]],
+  [7, ['KR', 920, 923]], [8, ['TW', 920, 925]], [9, ['RU', 868.7, 869.2]],
+  [10, ['IN', 865, 867]], [11, ['NZ_865', 864, 868]], [12, ['TH', 920, 925]],
+  [13, ['LORA_24', 2400, 2483.5]], [14, ['UA_433', 433, 434.7]], [16, ['MY_433', 433, 435]],
+  [17, ['MY_919', 919, 924]], [18, ['SG_923', 917, 925]], [19, ['PH_433', 433, 434.7]],
+  [20, ['PH_868', 868, 869.4]], [21, ['PH_915', 915, 918]], [22, ['ANZ_433', 433.05, 434.79]],
+  [23, ['KZ_433', 433.075, 434.775]], [24, ['KZ_863', 863, 868]], [25, ['NP_865', 865, 868]],
+  [26, ['BR_902', 902, 907.5]], [27, ['ITU1_2M', 144, 146]], [28, ['ITU2_2M', 144, 148]],
+  [29, ['EU_866', 865.6, 867.6]],
+]);
+const radioPresets = [
+  'LongFast', 'LongSlow', 'VeryLongSlow', 'MediumSlow', 'MediumFast',
+  'ShortSlow', 'ShortFast', 'LongModerate', 'ShortTurbo', 'LongTurbo',
+  'LiteFast', 'LiteSlow', 'NarrowFast', 'NarrowSlow', 'TinyFast', 'TinySlow', 'MediumTurbo',
+];
+
+function radioCompatibility(first, second) {
+  const firstRegion = radioRegions.get(first?.radioRegion);
+  const secondRegion = radioRegions.get(second?.radioRegion);
+  const firstPreset = radioPresets[first?.modemPreset];
+  const secondPreset = radioPresets[second?.modemPreset];
+  if (!first?.defaultChannel || !second?.defaultChannel) return { state: 'unknown', label: 'Совместимость эфира неизвестна' };
+  if (firstRegion && secondRegion && (firstRegion[2] <= secondRegion[1] || secondRegion[2] <= firstRegion[1])) {
+    return { state: 'conflict', label: `Разные диапазоны · ${firstRegion[0]} и ${secondRegion[0]}` };
+  }
+  if (firstPreset && secondPreset && firstPreset !== secondPreset) {
+    return { state: 'conflict', label: `Разные пресеты · ${firstPreset} и ${secondPreset}` };
+  }
+  if (firstRegion && firstRegion === secondRegion && firstPreset && firstPreset === secondPreset) {
+    return { state: 'matching', label: 'Опубликованные настройки совпадают', frequency: (firstRegion[1] + firstRegion[2]) / 2 };
+  }
+  return { state: 'unknown', label: 'Совместимость эфира неизвестна' };
+}
+
+function onemeshPositionAccuracy(position) {
+  if (position?.heightSource !== 'ONEmesh') return null;
+  return position.precisionBits ? 2 ** (32 - position.precisionBits) * 0.01112 : null;
+}
+
+function describeOnemeshPosition(position) {
+  const width = onemeshPositionAccuracy(position);
+  if (width === null) return 'Точность неизвестна';
+  if (width < 1) return 'Ячейка меньше 1 м';
+  const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+  return width >= 1000 ? `Ячейка ≈ ${format.format(width / 1000)} км` : `Ячейка ≈ ${format.format(width)} м`;
+}
+
 const radioModel = (() => {
   const radians = Math.PI / 180;
   const earthRadius = 6371008.8;

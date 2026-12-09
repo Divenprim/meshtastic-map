@@ -54,6 +54,7 @@ function startMap() {
     center: [105, 64],
     zoom: 1.8,
     maxPitch: 60,
+    attributionControl: { compact: true },
   });
 
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -64,15 +65,30 @@ function startMap() {
   let routePanel;
   let accessPanel;
   let tripPanel;
+  let tripPreview;
+  let journalMode = false;
   let mode = 'trip';
+  const journalButton = document.querySelector('#trip-source');
+  const journalPanel = document.querySelector('#route-panel');
+  const previewPanel = document.querySelector('#profile-trip-link');
 
-  function updatePath() {
-    const [start, end] = points.map(point => point?.coordinates);
-    const [positionA, positionB] = points.map(point => point?.positionData);
+  function drawProfileLine(start, end) {
     const features = start && end ? [{
       type: 'Feature', properties: {}, geometry: radioModel.lineGeometry(radioModel.trace(start, end, 100)),
     }] : [];
     map.getSource('radio-path').setData({ type: 'FeatureCollection', features });
+  }
+
+  function framePoints(start, end) {
+    const finish = [end.lng + 360 * Math.round((start.lng - end.lng) / 360), end.lat];
+    const padding = matchMedia('(max-width: 720px)').matches ? { top: 72, right: 24, bottom: 112, left: 24 } : 48;
+    map.fitBounds(new maplibregl.LngLatBounds().extend(start).extend(finish), { padding, maxZoom: 15, duration: 450 });
+  }
+
+  function updatePath() {
+    const [start, end] = points.map(point => point?.coordinates);
+    const [positionA, positionB] = points.map(point => point?.positionData);
+    drawProfileLine(start, end);
     radioProfile.setEndpoints(start, end, [positionA, positionB]);
     routePanel.setPoints(points);
     accessPanel.setOrigin(start, positionA);
@@ -143,20 +159,59 @@ function startMap() {
   }
 
   function setMode(nextMode) {
+    if (tripPreview && nextMode !== 'profile') {
+      for (const marker of tripPreview.markers) marker.remove();
+      map.jumpTo(tripPreview.camera);
+      tripPreview = null;
+      previewPanel.hidden = true;
+      document.querySelector('.workspace').classList.remove('previewing-trip');
+      updatePath();
+    }
     mode = nextMode;
     for (const button of modeButtons) button.setAttribute('aria-pressed', String(mode === button.dataset.mode));
     for (const workspace of workspaces) workspace.classList.toggle('mode-hidden', workspace.dataset.workspace !== mode);
     const show = (ids, value) => {
       for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', value ? 'visible' : 'none');
     };
-    show(['radio-path', 'onemesh-access-estimates'], mode === 'profile');
+    show(['radio-path'], mode === 'profile');
+    show(['onemesh-access-estimates'], mode === 'profile' && !tripPreview);
     show(['onemesh-nodes'], mode !== 'trip' && document.querySelector('#show-nodes').checked);
     show(['onemesh-clusters', 'onemesh-cluster-labels'], mode === 'data' && document.querySelector('#show-nodes').checked);
     show(['onemesh-neighbor-links'], mode === 'data' && document.querySelector('#show-links').checked);
-    show(['direct-lora-links'], mode === 'data' && document.querySelector('#show-lora-links').checked);
-    show(['lora-routes-outline', 'lora-routes-primary', 'lora-routes-alternative', 'lora-route-diagnostics-nodes'], mode === 'data');
-    tripPanel.setActive(mode === 'trip');
+    show(['direct-lora-links'], (mode === 'data' || (mode === 'trip' && journalMode)) && document.querySelector('#show-lora-links').checked);
+    show(['lora-routes-outline', 'lora-routes-primary', 'lora-routes-alternative', 'lora-route-diagnostics-nodes'], mode === 'trip' && journalMode);
+    journalPanel.classList.toggle('journal-closed', !journalMode);
+    document.querySelector('#trip-panel').classList.toggle('journal-open', journalMode);
+    journalButton.textContent = journalMode ? 'К расчётному маршруту' : 'По журналу LoRa';
+    journalButton.setAttribute('aria-expanded', String(journalMode && mode === 'trip'));
+    tripPanel.setActive(mode === 'trip' && !journalMode);
     document.querySelector('.panel').scrollTop = 0;
+  }
+
+  function openTripProfile(from, to, metadata, antennaSettings, result) {
+    if (!from) {
+      setMode('profile');
+      return;
+    }
+    const camera = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
+    const markers = [from, to].map((node, index) => {
+      const element = document.createElement('span');
+      element.className = 'map-marker preview-marker';
+      element.dataset.point = index;
+      element.textContent = pointLabels[index];
+      element.setAttribute('aria-hidden', 'true');
+      return new maplibregl.Marker({ element }).setLngLat(node).addTo(map);
+    });
+    tripPreview = { camera, markers };
+    document.querySelector('.workspace').classList.add('previewing-trip');
+    setMode('profile');
+    drawProfileLine(from, to);
+    radioProfile.setEndpoints(from, to, metadata, antennaSettings);
+    document.querySelector('#profile-trip-title').textContent = `${from.name || from.id} → ${to.name || to.id}`;
+    document.querySelector('#profile-trip-note').textContent = result.reason || result.compatibility.label;
+    previewPanel.hidden = false;
+    framePoints(from, to);
+    previewPanel.scrollIntoView({ block: 'nearest' });
   }
 
   let ready = false;
@@ -175,29 +230,53 @@ function startMap() {
       radioProfile.setObservation(observation);
       document.querySelector('#radio-panel').scrollIntoView({ block: 'nearest' });
     };
+    const search = bindPointSearch((item, index) => {
+      const selected = new maplibregl.LngLat(item.longitude, item.latitude);
+      setPoint(selected, index, null, item.name, item.node ?? null);
+      const other = points[1 - index];
+      if (other) framePoints(selected, other.coordinates);
+      else map.easeTo({ center: selected, zoom: 12 });
+      document.querySelector('#point-search').open = false;
+      pointButtons[index].focus({ preventScroll: true });
+    });
     accessPanel = bindAccessPanel(map, (position, node) => setPoint(position, 1, null, node.name, node));
     const nodes = bindNodeLayer(map, setPoint, positions => {
       accessPanel.setNodes(positions);
       tripPanel.setNodes(positions);
+      search.setNodes(positions);
     }, openLinkProfile);
     map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'radio-path', type: 'line', source: 'radio-path', paint: {
       'line-color': '#f5ca87', 'line-width': 3, 'line-dasharray': [2, 1.4],
     } });
     routePanel = bindRoutePanel(map, setPoint);
-    const radioLogs = bindRadioLogs(map, setPoint, (positions, reports, synthetic) => routePanel.setData(positions, reports, points, synthetic), openLinkProfile);
-    tripPanel = bindTripPanel(map, () => setMode('profile'));
+    const radioLogs = bindRadioLogs(map, setPoint, (positions, reports, synthetic) => {
+      routePanel.setData(positions, reports, points, synthetic);
+      journalButton.hidden = !reports.length;
+      journalMode = Boolean(reports.length);
+      if (journalMode) setMode('trip');
+    }, openLinkProfile);
+    tripPanel = bindTripPanel(map, openTripProfile);
+    journalButton.addEventListener('click', () => {
+      journalMode = !journalMode;
+      setMode('trip');
+    });
+    document.querySelector('#profile-trip-back').addEventListener('click', () => {
+      setMode('trip');
+      document.querySelector('#trip-panel').scrollIntoView({ block: 'nearest' });
+    });
     setMode('trip');
     ready = true;
     showRussia(0);
     statusMessage.hidden = true;
     for (const button of [...pointButtons, centerButton, russiaButton, worldButton, buildingsButton, corridorButton]) button.disabled = false;
     map.on('click', event => {
-      if (mode === 'trip') {
+      if (tripPreview) return;
+      if (mode === 'trip' && !journalMode) {
         const [node] = map.queryRenderedFeatures(event.point, { layers: ['trip-node'] });
         if (node && nodes?.openById(node.properties.nodeId, event.lngLat.lng)) return;
       }
-      if (mode === 'data' && radioLogs.handleClick(event)) {
+      if ((mode === 'data' || (mode === 'trip' && journalMode)) && radioLogs.handleClick(event)) {
         nodes?.closePopup();
         return;
       }
@@ -208,13 +287,14 @@ function startMap() {
       setMode(button.dataset.mode);
     }));
     corridorButton.addEventListener('click', () => {
+      journalMode = false;
       setMode('trip');
       const a = new maplibregl.LngLat(37.6204, 55.7540);
       const b = new maplibregl.LngLat(37.545563, 55.430866);
       setPoint(a, 0, null, 'Москва · Красная площадь');
       setPoint(b, 1, null, 'Подольск · площадь Ленина');
       if (buildingsButton.getAttribute('aria-pressed') === 'true') setBuildingView(false);
-      map.fitBounds(new maplibregl.LngLatBounds().extend(a).extend(b), { padding: 68, maxZoom: 15, duration: 450 });
+      framePoints(a, b);
     });
     centerButton.addEventListener('click', () => setPoint(map.getCenter()));
     russiaButton.addEventListener('click', () => showRussia(850));

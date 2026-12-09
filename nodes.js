@@ -1,3 +1,75 @@
+function bindPointSearch(selectPoint) {
+  const form = document.querySelector('#search-form');
+  const input = document.querySelector('#search-query');
+  const status = document.querySelector('#search-status');
+  const results = document.querySelector('#search-results');
+  let nodes = [];
+  let request;
+
+  function show(items) {
+    results.replaceChildren(...items.map(item => {
+      const row = document.createElement('li');
+      const label = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = item.name;
+      const location = document.createElement('small');
+      location.textContent = item.description;
+      label.append(name, location);
+      row.append(label);
+      for (const [index, letter] of ['A', 'B'].entries()) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'preset-button';
+        button.textContent = letter;
+        button.setAttribute('aria-label', `${item.name} как точка ${letter}`);
+        button.addEventListener('click', () => selectPoint(item, index));
+        row.append(button);
+      }
+      return row;
+    }));
+    results.hidden = !items.length;
+  }
+
+  input.addEventListener('input', () => {
+    request?.abort();
+    status.textContent = '';
+    show([]);
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const query = input.value.trim().toLocaleLowerCase('ru');
+    if (query.length < 2) return;
+    request?.abort();
+    const next = new AbortController();
+    request = next;
+    const local = nodes.filter(node => [node.name, node.shortName, `!${Number(node.id).toString(16).padStart(8, '0')}`]
+      .some(value => value?.toLocaleLowerCase('ru').includes(query))).slice(0, 5).map(node => ({
+      ...node, name: node.name || node.shortName || `Узел ${node.id}`, description: 'Узел ONEmesh', node,
+    }));
+    show(local);
+    if (query.startsWith('!')) {
+      status.textContent = local.length ? '' : 'Узел с таким ID не найден.';
+      return;
+    }
+    status.textContent = 'Ищем города…';
+    try {
+      const params = new URLSearchParams({ name: query, language: 'ru', count: '6' });
+      const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${params}`,
+        { signal: AbortSignal.any([next.signal, AbortSignal.timeout(10000)]) });
+      if (!response.ok) throw new Error('Геокодер недоступен');
+      const { results: cities = [] } = await response.json();
+      next.signal.throwIfAborted();
+      const places = cities.filter(city => city.feature_code?.startsWith('PPL') && Number.isFinite(city.latitude) && Number.isFinite(city.longitude))
+        .map(city => ({ ...city, description: [city.admin1, city.country].filter(value => value && value !== city.name).join(' · ') || 'Населённый пункт' }));
+      show([...places, ...local]);
+      status.textContent = local.length || places.length ? '' : 'Ничего не найдено.';
+    } catch {
+      if (!next.signal.aborted) status.textContent = 'Поиск городов временно недоступен.';
+    }
+  });
+  return { setNodes(positions) { nodes = positions; } };
+}
+
 function bindNodeLayer(map, setPoint, onPositions, openProfile) {
   if (location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return null;
 
@@ -55,8 +127,13 @@ function bindNodeLayer(map, setPoint, onPositions, openProfile) {
     const details = document.createElement('dl');
     details.className = 'node-card-data';
     for (const [label, value] of [['ID', `!${hex}`], ['Роль', roles[role] ?? 'Неизвестна'], ['Позиция', dateLabel(positionTime)],
+      ['Точность позиции', describeOnemeshPosition(metadata)],
       ['Высота из позиции', Number.isFinite(metadata?.altitudeMsl) ? `${numberFormat.format(metadata.altitudeMsl)} м н.у.м.` : 'Не опубликована'],
-      ['Координаты', `${lat.toFixed(5)}, ${lng.toFixed(5)}`], ['Отчётов приёма за 7 дней', String(receptionCount.get(id) ?? 0)]]) {
+      ['Радиорегион', radioRegions.get(metadata?.radioRegion)?.[0] ?? (metadata?.radioRegion ?? 'Не опубликован')],
+      ['Пресет', radioPresets[metadata?.modemPreset] ?? (metadata?.modemPreset ?? 'Не опубликован')],
+      ['Стандартный канал', metadata?.defaultChannel == null ? 'Неизвестно' : metadata.defaultChannel ? 'Да' : 'Нет'],
+      ...(metadata?.channelId ? [['Код канала ONEmesh', metadata.channelId]] : []),
+      ['Отчётов приёма за 7 дней', String(receptionCount.get(id) ?? 0)]]) {
       const row = document.createElement('div');
       const key = document.createElement('dt');
       const data = document.createElement('dd');

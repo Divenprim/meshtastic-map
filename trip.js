@@ -15,9 +15,9 @@ function tripCandidates(start, end, positions, now = Date.now()) {
   return [...inspected.values()];
 }
 
-function makeTripGraph(start, end, positions) {
+function makeTripGraph(start, end, positions, [startData, endData] = []) {
   const length = radioModel.distance(start, end);
-  const vertices = [{ ...start, id: 'A', name: 'Точка A' }, ...positions, { ...end, id: 'B', name: 'Точка B' }];
+  const vertices = [{ ...startData, ...start, id: 'A', name: 'Точка A' }, ...positions, { ...endData, ...end, id: 'B', name: 'Точка B' }];
   const graph = new Map(vertices.map(node => [node.id, []]));
   const relayRange = Math.max(3000, Math.min(26000, length * 0.75));
   for (let i = 0; i < vertices.length - 1; i++) {
@@ -36,21 +36,38 @@ function makeTripGraph(start, end, positions) {
   return graph;
 }
 
+function extendTripRadio(network, node) {
+  if (!node.defaultChannel) return network;
+  const preset = radioPresets[node.modemPreset];
+  const region = radioRegions.get(node.radioRegion);
+  if (preset && network.preset && network.preset !== preset) return null;
+  const low = Math.max(network.low, region?.[1] ?? -Infinity);
+  const high = Math.min(network.high, region?.[2] ?? Infinity);
+  if (low >= high) return null;
+  return { low, high, preset: network.preset ?? preset };
+}
+
 function bestTrip(graph, maxLinks, checkedOnly = false) {
-  let frontier = new Map([['A', { cost: 0, path: [] }]]);
+  const first = graph.get('A')[0]?.from;
+  if (!first) return null;
+  const network = extendTripRadio({ low: -Infinity, high: Infinity }, first);
+  let frontier = new Map([['A', { id: 'A', cost: 0, path: [], network }]]);
   let best = null;
   for (let depth = 1; depth <= maxLinks && frontier.size; depth++) {
     const next = new Map();
-    for (const [id, state] of frontier) {
-      for (const edge of graph.get(id)) {
+    for (const state of frontier.values()) {
+      for (const edge of graph.get(state.id)) {
         const { link, to } = edge;
         if (link.result?.allowed === false || (checkedOnly && !link.result)) continue;
+        const network = extendTripRadio(state.network, to);
+        if (!network) continue;
         const cost = state.cost + link.cost + (link.result ? (link.result.tight ? 1.4 : 0) : 0.2);
-        const previous = to.id === 'B' ? best : next.get(to.id);
+        const key = `${to.id}|${network.low}|${network.high}|${network.preset ?? ''}`;
+        const previous = to.id === 'B' ? best : next.get(key);
         if (previous && previous.cost <= cost) continue;
-        const candidate = { cost, path: [...state.path, edge] };
+        const candidate = { id: to.id, cost, path: [...state.path, edge], network };
         if (to.id === 'B') best = candidate;
-        else next.set(to.id, candidate);
+        else next.set(key, candidate);
       }
     }
     frontier = next;
@@ -61,6 +78,15 @@ function bestTrip(graph, maxLinks, checkedOnly = false) {
 async function evaluateTrip(graph, maxLinks, assess, signal, onProgress, maximum = 36) {
   let checked = 0;
   const rejected = [];
+  for (const edges of graph.values()) {
+    for (const { link } of edges) {
+      if (link.result) continue;
+      const compatibility = radioCompatibility(link.a, link.b);
+      if (compatibility.state !== 'conflict') continue;
+      link.result = { allowed: false, reason: compatibility.label, compatibility };
+      rejected.push(link);
+    }
+  }
   while (true) {
     signal.throwIfAborted();
     const path = bestTrip(graph, maxLinks);
@@ -169,11 +195,14 @@ function bindTripPanel(map, openProfile) {
     const settings = readRadioSettings(form);
     const knownHeight = relayHeight.valueAsNumber;
     const candidates = tripCandidates(start, end, positions);
-    const graph = makeTripGraph(start, end, candidates);
+    const graph = makeTripGraph(start, end, candidates, endpointData);
     const maxLinks = hopLimit.valueAsNumber + 1;
+    const nodeData = node => node.id === 'A' ? startData : node.id === 'B' ? endData : node;
 
     async function assess({ a, b, meters }, signal) {
-      const parameters = { ...settings, heightA: a.id === 'A' ? settings.heightA : knownHeight,
+      const compatibility = radioCompatibility(nodeData(a), nodeData(b));
+      const frequency = compatibility.frequency ?? settings.frequency;
+      const parameters = { ...settings, frequency, heightA: a.id === 'A' ? settings.heightA : knownHeight,
         heightB: b.id === 'B' ? settings.heightB : knownHeight,
         roofA: a.id === 'A' && settings.roofA, roofB: b.id === 'B' && settings.roofB };
       const samples = await sampleRadioPath(a, b, meters, parameters, signal);
@@ -182,25 +211,36 @@ function bindTripPanel(map, openProfile) {
       const limitedBuildings = ['partial', 'limited', 'unavailable'].includes(samples.building.state);
       const limitNote = analysis.clearance < 0 ? 'Ограничен просвет зоны Френеля' : limitedBuildings ? 'Неполные данные о зданиях' : '';
       const reason = analysis.opticalClearance <= 0 ? 'перекрыт луч' : margin < 0 ? 'мал запас сигнала' : '';
-      return { allowed: !reason, tight: Boolean(limitNote), reason, margin, limitNote };
+      return { allowed: !reason, tight: Boolean(limitNote), reason, margin, limitNote, compatibility, frequency };
     }
+    const profileLink = (from, to, result) => {
+      const firstIsEndpoint = from.id === 'A';
+      const secondIsEndpoint = to.id === 'B';
+      openProfile(from, to, [nodeData(from), nodeData(to)], {
+        heightA: firstIsEndpoint ? settings.heightA : knownHeight,
+        heightB: secondIsEndpoint ? settings.heightB : knownHeight,
+        roofA: firstIsEndpoint && settings.roofA,
+        roofB: secondIsEndpoint && settings.roofB,
+        frequency: result.frequency ?? settings.frequency,
+      }, result);
+    };
 
     try {
       status.textContent = 'Проверяем радиолинии…';
       detail.textContent = `Позиций узлов рядом с трассой · ${candidates.length}.`;
       const result = await evaluateTrip(graph, maxLinks, assess, request.signal, checked => {
-        if (!request.signal.aborted) detail.textContent = `Узлов-кандидатов · ${candidates.length}. Проверено звеньев · ${checked}.`;
+        if (!request.signal.aborted) detail.textContent = `Узлов-кандидатов · ${candidates.length}. Рассчитано профилей · ${checked}.`;
       });
       request.signal.throwIfAborted();
       if (!result.path) {
         const rejectedA = result.rejected.filter(link => link.a.id === 'A').length;
         const rejectedB = result.rejected.filter(link => link.b.id === 'B').length;
         status.textContent = 'Цепочка в проверенных вариантах не найдена';
-        detail.textContent = `Проверено звеньев · ${result.checked}. Отклонено у A · ${rejectedA}, у B · ${rejectedB}.`;
-        showFailures(result.rejected);
+        detail.textContent = `Рассчитано профилей · ${result.checked}. Отклонено у A · ${rejectedA}, у B · ${rejectedB}.`;
+        showFailures(result.rejected, profileLink);
         return;
       }
-      showRoute(result.path, result.checked);
+      showRoute(result.path, result.checked, profileLink);
     } catch (error) {
       if (!request.signal.aborted) {
         status.textContent = 'Не удалось рассчитать цепочку';
@@ -212,11 +252,22 @@ function bindTripPanel(map, openProfile) {
     }
   }
 
-  function showFailures(rejected) {
+  function profileButton(from, to, result, profileLink) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'text-button trip-leg';
+    button.textContent = 'Профиль звена';
+    button.setAttribute('aria-label', `Профиль звена ${from.name || from.id} — ${to.name || to.id}`);
+    button.addEventListener('click', () => profileLink(from, to, result));
+    return button;
+  }
+
+  function showFailures(rejected, profileLink) {
     const known = rejected.filter(link => link.result.reason !== 'нет данных для расчёта').sort((a, b) => a.meters - b.meters);
+    const endpointConflict = known.find(link => link.a.id === 'A' && link.b.id === 'B' && link.result.compatibility?.state === 'conflict');
     const nearStart = known.find(link => link.a.id === 'A');
     const nearEnd = known.find(link => link.b.id === 'B' && link !== nearStart);
-    const examples = [nearStart, nearEnd].filter(Boolean);
+    const examples = endpointConflict ? [endpointConflict] : [nearStart, nearEnd].filter(Boolean);
     if (!examples.length && known.length) examples.push(known[0]);
     failures.hidden = !examples.length;
     if (!examples.length) return;
@@ -234,7 +285,7 @@ function bindTripPanel(map, openProfile) {
       title.textContent = `${link.a.name || link.a.id} — ${link.b.name || link.b.id}`;
       const cause = document.createElement('small');
       cause.textContent = `${format.format(link.meters / 1000)} км · ${link.result.reason}`;
-      li.append(title, cause);
+      li.append(title, cause, profileButton(link.a, link.b, link.result, profileLink));
       return li;
     }));
     map.getSource(sourceId).setData({ type: 'FeatureCollection', features });
@@ -242,7 +293,7 @@ function bindTripPanel(map, openProfile) {
     legend.hidden = false;
   }
 
-  function showRoute(path, checked) {
+  function showRoute(path, checked, profileLink) {
     const features = [];
     const tight = path.filter(edge => edge.link.result.tight).length;
     const total = path.reduce((sum, edge) => sum + edge.link.meters, 0);
@@ -256,16 +307,17 @@ function bindTripPanel(map, openProfile) {
       if (to.id !== 'B') features.push({ type: 'Feature', properties: { nodeId: to.id }, geometry: { type: 'Point', coordinates: [to.lng, to.lat] } });
       const li = document.createElement('li');
       const title = document.createElement('strong');
-      title.textContent = to.name || `Узел ${to.id}`;
+      title.textContent = `${from.name || from.id} → ${to.name || to.id}`;
       const metric = document.createElement('small');
-      metric.textContent = `${format.format(link.meters / 1000)} км · запас ${format.format(link.result.margin)} дБ`;
-      if (link.result.limitNote) metric.title = link.result.limitNote;
+      metric.textContent = `${format.format(link.meters / 1000)} км · запас ${format.format(link.result.margin)} дБ · ${format.format(link.result.frequency)} МГц`;
+      const note = document.createElement('small');
+      note.textContent = [link.result.limitNote, link.result.compatibility.label].filter(Boolean).join(' · ');
       li.dataset.kind = kind;
-      li.append(title, metric);
+      li.append(title, metric, note, profileButton(from, to, link.result, profileLink));
       return li;
     });
     steps.replaceChildren(...rows);
-    document.querySelector('#trip-evidence').textContent = `Проверено звеньев · ${checked}.${tight ? ` С ограничениями · ${tight}.` : ''} Запас оценён в свободном пространстве. Радиоприём не измерялся.`;
+    document.querySelector('#trip-evidence').textContent = `Рассчитано профилей · ${checked}.${tight ? ` С ограничениями · ${tight}.` : ''} Запас оценён в свободном пространстве. Радиоприём не измерялся.`;
     map.getSource(sourceId).setData({ type: 'FeatureCollection', features });
     legend.dataset.mode = 'route';
     legend.hidden = false;
@@ -275,7 +327,7 @@ function bindTripPanel(map, openProfile) {
   form.addEventListener('input', schedule);
   hopLimit.addEventListener('input', schedule);
   relayHeight.addEventListener('input', schedule);
-  document.querySelector('#trip-profile').addEventListener('click', openProfile);
+  document.querySelector('#trip-profile').addEventListener('click', () => openProfile());
   schedule();
   return {
     setNodes(nodes) { positions = nodes; schedule(); },

@@ -91,6 +91,7 @@ def normalize_nodes(rows):
             continue
         # Keep the coarser position display documented by ONEmesh for legacy reports.
         precision = 5 if type(row[10]) is int and 0 < row[10] <= 32 else 2
+        precision_bits = row[10] if precision == 5 else None
         # The compact ONEmesh export uses out-of-range values for missing altitudes.
         altitude = row[16]
         nodes[node_id] = {
@@ -101,6 +102,12 @@ def normalize_nodes(rows):
             "longitude": round(longitude / 1e7, precision),
             "altitudeMsl": altitude if type(altitude) in (int, float) and -500 <= altitude <= 9000 else None,
             "positionTime": timestamp,
+            "precisionBits": precision_bits,
+            "radioRegion": row[7] if type(row[7]) is int and row[7] > 0 else None,
+            "modemPreset": row[8] if type(row[8]) is int and row[8] >= 0 else None,
+            "defaultChannel": row[9] if type(row[9]) is bool else None,
+            "channelId": row[37][:80] if len(row) > 37 and isinstance(row[37], str) else None,
+            "shortName": row[3].strip()[:80] if isinstance(row[3], str) else "",
         }
     if not nodes:
         raise ValueError("No Russian node positions in ONEmesh export")
