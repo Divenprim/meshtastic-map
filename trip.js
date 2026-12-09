@@ -133,7 +133,8 @@ function checkedBackup(graph, signal, path, clearPath = []) {
 }
 
 function checkedTrip(graph, signal, rules = anyTrip) {
-  const { a, b, maxLinks, tested } = graph;
+  const { a, b, tested } = graph;
+  const maxLinks = Math.min(graph.maxLinks, rules.maxLinks ?? Infinity);
   const visited = new Set();
   const neighbors = new Map();
   for (const link of tested.values()) {
@@ -168,7 +169,8 @@ function checkedTrip(graph, signal, rules = anyTrip) {
 }
 
 async function bestTrip(graph, signal, rules = anyTrip) {
-  const { a, b, vertices, maxLinks, maxMeters, tested } = graph;
+  const { a, b, vertices, maxMeters, tested } = graph;
+  const maxLinks = Math.min(graph.maxLinks, rules.maxLinks ?? Infinity);
   const queue = new TripQueue();
   const lowest = new Map();
   const constraints = new Map([a, ...vertices].map(node => [node.index, tripRadioConstraint(node)]));
@@ -484,28 +486,46 @@ function bindTripPanel(map, openProfile, framePath, profiles) {
       }, result);
     };
 
-    session = { graph, assess, profileLink, finished: false, selected: 'shortest', variants: {}, includeBuildings: settings.includeBuildings };
+    session = { graph, assess, profileLink, finished: false, selected: 'clear', variants: {}, includeBuildings: settings.includeBuildings };
     runSearch(session);
   }
 
   function showVariants(search) {
     const shortest = search.variants.shortest;
+    search.partialFeatures = [];
     variants.hidden = false;
-    if (!search.variants[search.selected]?.complete) search.selected = 'shortest';
+    if (search.selected !== 'clear' && !search.variants[search.selected]?.complete) search.selected = 'clear';
     for (const button of variantButtons) {
       const variant = button.dataset.variant;
       const result = search.variants[variant];
-      button.disabled = !result?.complete;
+      button.disabled = variant !== 'clear' && !result?.complete;
       button.setAttribute('aria-pressed', String(search.selected === variant));
       const label = button.querySelector('small');
       label.textContent = result?.complete
-        ? variant === 'clear' && sameTripPath(result.path, shortest.path) ? 'Как кратчайший'
+        ? variant === 'clear' && shortest?.complete && sameTripPath(result.path, shortest.path) ? 'Как кратчайший'
           : variant === 'backup' && search.variants.clear?.complete && sameTripPath(result.path, search.variants.clear.path) ? 'Как «Свободный просвет»'
+          : result.path.some(edge => edge.link.result.tight) ? `С ограничениями · звеньев ${result.path.length}`
           : variant === 'backup' && !result.independent ? `Общие узлы · звеньев ${result.path.length}` : `Звеньев · ${result.path.length}`
         : !result ? 'Поиск…' : result.paused ? 'Поиск приостановлен' : result.missing ? 'Не хватает данных' : 'Не найден';
     }
-    const path = search.variants[search.selected].path;
-    showRoute(path, search.graph, search.profileLink);
+    const selected = search.variants[search.selected];
+    if (selected?.complete) {
+      showRoute(selected.path, search.graph, search.profileLink);
+    } else {
+      const alternative = [shortest, search.variants.backup].some(result => result?.complete);
+      status.textContent = !selected ? 'Ищем цепочку со свободным просветом…'
+        : selected.paused ? 'Поиск свободного просвета приостановлен'
+        : selected.missing ? 'Для оценки свободного просвета не хватает данных' : 'Цепочка со свободным просветом не найдена';
+      detail.textContent = `${profileProgress(search.graph)}${alternative ? ' Варианты с ограничениями доступны отдельно.' : ''}`;
+      summary.hidden = true;
+      legend.hidden = true;
+      map.getSource(sourceId).setData(empty);
+      if (selected?.path.length) {
+        const remaining = selected.path.at(-1).to.remaining;
+        detail.textContent += ` Участок со свободным просветом · ${selected.path.length} зв. До B по прямой · ${format.format(remaining / 1000)} км.`;
+        showRoute(selected.path, search.graph, search.profileLink, true);
+      }
+    }
   }
 
   async function runSearch(search) {
@@ -514,24 +534,28 @@ function bindTripPanel(map, openProfile, framePath, profiles) {
     controller = request;
     continueButton.hidden = true;
     try {
-      status.textContent = 'Проверяем радиолинии…';
-      const progress = () => {
-        detail.textContent = `Кандидатов · ${graph.vertices.length - 1}. ${profileProgress(graph)}`;
-      };
-      progress();
-      const result = await evaluateTrip(graph, assess, request.signal, progress);
-      request.signal.throwIfAborted();
-      summary.hidden = !result.path.length;
       failures.hidden = true;
-      let outcomes = [result];
+      showVariants(search);
+      const signal = request.signal;
+      const progress = () => {
+        if (!search.variants[search.selected]?.complete) detail.textContent = profileProgress(graph);
+      };
+      search.variants.clear = await evaluateTrip(graph, assess, signal, progress, 72, clearTrip);
+      signal.throwIfAborted();
+      const cached = checkedTrip(graph, signal);
+      if (cached.complete) search.variants.shortest = cached;
+      showVariants(search);
+      const maxLinks = cached.complete ? cached.path.length - 1 : graph.maxLinks;
+      const shorter = maxLinks > 0 ? await evaluateTrip(graph, assess, signal, progress, 24, { ...anyTrip, maxLinks }) : cached;
+      signal.throwIfAborted();
+      const result = shorter.complete || !cached.complete ? shorter : cached;
+      search.variants.shortest = result;
+      let outcomes = [search.variants.clear, shorter];
       if (result.complete) {
-        search.variants.shortest = result;
-        showVariants(search);
-        const signal = request.signal;
-        search.variants.clear = await evaluateTrip(graph, assess, signal, () => {}, 24, clearTrip);
-        signal.throwIfAborted();
         const base = checkedTrip(graph, signal);
         search.variants.shortest = base;
+        const strictCached = checkedTrip(graph, signal, clearTrip);
+        if (strictCached.complete) search.variants.clear = strictCached;
         showVariants(search);
         const previousClear = search.variants.clear.complete ? search.variants.clear.path : [];
         const independent = await evaluateTrip(graph, assess, signal, () => {}, 24, independentTrip(base.path, previousClear));
@@ -550,17 +574,12 @@ function bindTripPanel(map, openProfile, framePath, profiles) {
           paused: !available.separate && Boolean(changed || independent.paused || shared?.paused),
           missing: independent.missing || shared?.missing,
           retryable: !available.separate && (independent.retryable || shared?.retryable) };
-        outcomes = [search.variants.clear, search.variants.backup];
+        outcomes = [search.variants.clear, shorter, search.variants.backup];
         showVariants(search);
       } else {
-        variants.hidden = true;
-        const remaining = result.path.at(-1)?.to.remaining;
-        status.textContent = result.paused ? 'Поиск приостановлен'
-          : result.missing ? 'Для части звеньев нет данных высот' : 'Цепочка с текущими настройками не найдена';
-        const partial = remaining == null ? '' : ` Проверенный участок · ${result.path.length} зв. До B по прямой · ${format.format(remaining / 1000)} км.`;
-        detail.textContent = `${profileProgress(graph)}${partial}`;
-        const features = result.path.length ? showRoute(result.path, graph, profileLink, true) : [];
-        showFailures(result.rejected, profileLink, features, result.path.at(-1)?.to.id);
+        search.variants.backup = { ...result, complete: false };
+        showVariants(search);
+        showFailures(result.rejected, profileLink, search.partialFeatures ?? [], search.variants.clear.path.at(-1)?.to.id);
       }
       search.finished = true;
       const paused = outcomes.some(outcome => outcome.paused);
@@ -627,7 +646,7 @@ function bindTripPanel(map, openProfile, framePath, profiles) {
     const tight = path.filter(edge => edge.link.result.tight).length;
     const total = path.reduce((sum, edge) => sum + edge.link.meters, 0);
     if (!partial) {
-      status.textContent = path.length === 1 ? 'Прямая расчётная линия' : 'Расчётная цепочка найдена';
+      status.textContent = tight ? 'Расчётная цепочка с ограничениями' : 'Цепочка со свободным расчётным просветом';
       detail.textContent = `${format.format(total / 1000)} км по цепочке · звеньев ${path.length} · ретрансляций ${path.length - 1}.`;
     }
     const rows = path.map(({ from, to, link }) => {
@@ -650,18 +669,16 @@ function bindTripPanel(map, openProfile, framePath, profiles) {
     steps.replaceChildren(...rows);
     frameButton.onclick = () => framePath([path[0].from, ...path.map(edge => edge.to)]);
     const evidence = [];
-    if (!partial && session?.selected === 'shortest') evidence.push('Минимум звеньев среди рассчитанных.');
-    if (!partial && session?.selected === 'backup' && session.variants.backup?.independent) evidence.push('Общих ретрансляторов с кратчайшим нет.');
+    if (session?.selected === 'shortest') evidence.push('Минимум звеньев среди рассчитанных.');
+    if (session?.selected === 'backup' && session.variants.backup?.independent) evidence.push('Общих ретрансляторов с кратчайшим нет.');
     if (session && !session.includeBuildings) evidence.push('Проверка зданий вдоль трассы выключена.');
     document.querySelector('#trip-evidence').textContent = [profileProgress(graph), tight ? `С ограничениями · ${tight}.` : '',
       ...evidence, 'Запас оценён в свободном пространстве. Радиоприём не измерялся.'].filter(Boolean).join(' ');
-    if (!partial) {
-      map.getSource(sourceId).setData({ type: 'FeatureCollection', features });
-      legend.dataset.mode = 'route';
-      legend.hidden = false;
-    }
+    map.getSource(sourceId).setData({ type: 'FeatureCollection', features });
+    legend.dataset.mode = 'route';
+    legend.hidden = false;
     summary.hidden = false;
-    return features;
+    if (partial) session.partialFeatures = features;
   }
 
   form.addEventListener('input', schedule);
@@ -670,10 +687,11 @@ function bindTripPanel(map, openProfile, framePath, profiles) {
   positionAge.addEventListener('change', schedule);
   for (const button of variantButtons) {
     button.addEventListener('click', () => {
-      if (!session?.variants[button.dataset.variant]?.complete) return;
-      session.selected = button.dataset.variant;
+      const variant = button.dataset.variant;
+      if (!session || (variant !== 'clear' && !session.variants[variant]?.complete)) return;
+      session.selected = variant;
       showVariants(session);
-      frameButton.click();
+      if (session.variants[variant]?.complete) frameButton.click();
     });
   }
   continueButton.addEventListener('click', () => {

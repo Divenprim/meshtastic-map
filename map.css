@@ -254,7 +254,7 @@ h2 { font-size: 1.05rem; }
 .trip-legend[data-mode="route"] span:nth-child(3), .trip-legend[data-mode="failure"] span:not(:nth-child(3)) { display: none; }
 
 @media (max-width: 720px) {
-  .workspace { grid-template-columns: 1fr; grid-template-rows: clamp(14rem, 42dvh, 23rem) auto; height: auto; min-height: 100dvh; }
+  .workspace { grid-template-columns: 1fr; grid-template-rows: clamp(14rem, 40dvh, 23rem) auto; height: auto; min-height: 100dvh; }
   .map-region { grid-row: 1; }
   .panel { grid-row: 2; border-right: 0; border-top: 1px solid var(--stroke); padding: .85rem 1rem 1.2rem; }
   .work-modes, .point-panel { margin-top: .7rem; }
@@ -263,4 +263,5 @@ h2 { font-size: 1.05rem; }
   .point { min-width: 0; padding: .5rem; gap: .45rem; }
   .point small { min-width: 0; overflow-wrap: anywhere; }
   .trip-panel { margin-top: .65rem; }
+  .trip-variants { margin-top: .4rem; }
 }
