@@ -109,7 +109,7 @@ function startMap() {
   function showCoverageInstructions() {
     if (mode !== 'coverage') return;
     instructions.textContent = !points[0] || choosingCoverageOrigin ? 'Нажмите на карту, чтобы поставить точку A.'
-      : 'Нажмите ячейку для профиля. Перетащите A или выберите «Откуда», чтобы переставить её.';
+      : 'Нажмите на зону для профиля. Перетащите A или нажмите «Откуда», чтобы выбрать новый центр.';
   }
 
   function setPoint(location, index = activePoint, routeNodeId = null, name = '', positionData = null) {
@@ -184,7 +184,7 @@ function startMap() {
     }
     mode = nextMode;
     document.querySelector('.workspace').classList.toggle('coverage-mode', mode === 'coverage');
-    document.querySelector('#points-title').textContent = mode === 'coverage' ? 'Положение передатчика' : 'Точки A и B';
+    document.querySelector('#points-title').textContent = mode === 'coverage' ? 'Центр области' : 'Точки A и B';
     if (mode === 'coverage') activePoint = 0;
     choosingCoverageOrigin = false;
     renderPoints();
@@ -256,6 +256,7 @@ function startMap() {
     };
     const search = bindPointSearch((item, index) => {
       const selected = new maplibregl.LngLat(item.longitude, item.latitude);
+      if (mode === 'coverage') choosingCoverageOrigin = false;
       setPoint(selected, index, null, item.name, item.node ?? null);
       const other = points[1 - index];
       if (mode === 'coverage') coveragePanel.frame();
@@ -268,6 +269,7 @@ function startMap() {
     const nodes = bindNodeLayer(map, setPoint, positions => {
       accessPanel.setNodes(positions);
       tripPanel.setNodes(positions);
+      coveragePanel.setNodes(positions);
       search.setNodes(positions);
     }, openLinkProfile);
     map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -282,9 +284,8 @@ function startMap() {
       if (journalMode) setMode('trip');
     }, openLinkProfile);
     tripPanel = bindTripPanel(map, openTraceProfile, framePath, checkedProfiles);
-    coveragePanel = bindCoveragePanel(map, (from, to, data, settings, reason) => {
-      openTraceProfile({ ...from, name: points[0]?.name || 'Точка A' }, { ...to, name: 'Точка в ячейке' },
-        [data, null], settings, { reason }, 'coverage');
+    coveragePanel = bindCoveragePanel(map, (from, to, data, settings, name, reason) => {
+      openTraceProfile({ ...from, name }, { ...to, name: 'Точка на карте' }, [data, null], settings, { reason }, 'coverage');
     }, framePath);
     journalButton.addEventListener('click', () => {
       journalMode = !journalMode;

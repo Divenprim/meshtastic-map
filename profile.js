@@ -5,11 +5,11 @@ function readRadioSettings(form) {
   };
 }
 
-async function sampleRadioPath(start, end, length, settings, signal) {
+async function sampleRadioPath(start, end, length, settings, signal, extraFractions = []) {
   const building = settings.includeBuildings || settings.roofA || settings.roofB
     ? await buildingData.inspect(start, end, length, settings, signal) : { state: 'off', roofs: [null, null], intervals: [] };
   const base = radioModel.profileFractions(length);
-  const fractions = new Set(base);
+  const fractions = new Set([...base, ...extraFractions]);
   const edgeStep = 0.1 / length;
   for (const { from, to } of building.intervals) {
     fractions.add(Math.max(0, from - edgeStep));
