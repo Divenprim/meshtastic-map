@@ -18,6 +18,7 @@
   <script defer src="lora-logs.js"></script>
   <script defer src="nodes.js"></script>
   <script defer src="access.js"></script>
+  <script defer src="coverage.js"></script>
   <script defer src="trip.js"></script>
   <script defer src="map.js"></script>
 </head>
@@ -30,6 +31,7 @@
       </header>
       <nav class="work-modes" aria-label="Режим карты">
         <button type="button" data-mode="trip" aria-pressed="true">Маршрут</button>
+        <button type="button" data-mode="coverage" aria-pressed="false">Покрытие</button>
         <button type="button" data-mode="profile" aria-pressed="false">Профиль</button>
         <button type="button" data-mode="data" aria-pressed="false">Данные</button>
       </nav>
@@ -53,7 +55,7 @@
         <div class="point-actions">
           <button id="use-center" class="text-button" type="button" disabled>В центр карты</button>
         </div>
-        <details id="point-search" class="settings-disclosure" data-workspace="trip">
+        <details id="point-search" class="settings-disclosure" data-workspace="trip coverage">
           <summary>Найти город или узел</summary>
           <form id="search-form" class="search-form">
             <label for="search-query" class="visually-hidden">Название города или узла</label>
@@ -101,12 +103,25 @@
           <p class="radio-note">Ручная высота отсчитывается от земли и применяется при отсутствии пригодной высоты узла.</p>
         </details>
       </section>
+      <section id="coverage-panel" class="nodes-panel mode-hidden" data-workspace="coverage" aria-labelledby="coverage-title">
+        <div class="section-heading">
+          <h2 id="coverage-title">Покрытие из A</h2>
+          <button id="coverage-frame" class="text-button" type="button" disabled>Показать зону</button>
+        </div>
+        <div id="coverage-controls" class="radio-fields">
+          <label>Радиус <select id="coverage-radius"><option value="5">5 км</option><option value="10" selected>10 км</option><option value="20">20 км</option><option value="40">40 км</option></select></label>
+          <label>Сетка <select id="coverage-density"><option value="5">Быстрая</option><option value="9" selected>Обычная</option><option value="14">Подробная</option></select></label>
+          <label>Приёмник над землёй, м <input id="coverage-height" type="number" min="0" max="1000" step="0.1" value="2" required></label>
+        </div>
+        <p id="coverage-status" role="status">Поставьте точку A на карте.</p>
+        <p id="coverage-note" class="radio-note" hidden></p>
+      </section>
       <details id="radio-settings" class="settings-disclosure" hidden>
         <summary>Параметры радио</summary>
         <form id="radio-form">
           <div class="radio-fields">
             <label>Антенна A вручную, м <input name="heightA" type="number" min="0" max="1000" step="0.1" value="2" required></label>
-            <label>Антенна B вручную, м <input name="heightB" type="number" min="0" max="1000" step="0.1" value="2" required></label>
+            <label class="coverage-hide">Антенна B вручную, м <input name="heightB" type="number" min="0" max="1000" step="0.1" value="2" required></label>
             <label>Частота, МГц <input name="frequency" type="number" min="100" max="3000" step="0.001" value="868" required></label>
             <label>Бюджет линии, дБ <input name="linkBudget" type="number" min="1" max="250" step="0.1" value="153" required></label>
           </div>
@@ -114,7 +129,7 @@
             <label><input name="useNodeHeights" type="checkbox" checked> Использовать высоты узлов</label>
             <label><input name="includeBuildings" type="checkbox"> Учесть здания на трассе</label>
             <label><input name="roofA" type="checkbox"> Антенна A на крыше</label>
-            <label><input name="roofB" type="checkbox"> Антенна B на крыше</label>
+            <label class="coverage-hide"><input name="roofB" type="checkbox"> Антенна B на крыше</label>
           </div>
         </form>
       </details>
@@ -229,6 +244,12 @@
         <button id="buildings-3d" type="button" aria-pressed="false" title="Показывает здания при масштабе улиц" disabled>Здания 3D</button>
       </nav>
       <div id="map-status" class="map-status" role="status">Загрузка карты…</div>
+      <ul id="coverage-key" class="coverage-key" aria-label="Легенда покрытия" hidden>
+        <li data-coverage-kind="clear"><span>Свободный просвет</span><b></b></li>
+        <li data-coverage-kind="fresnel"><span>Ограниченный просвет</span><b></b></li>
+        <li data-coverage-kind="blocked"><span>Луч закрыт / мал запас</span><b></b></li>
+        <li data-coverage-kind="unknown"><span>Не хватает данных</span><b></b></li>
+      </ul>
       <div id="trip-legend" class="trip-legend" hidden>
         <span>Расчётный просвет</span><span>Ограниченный просвет или данные</span><span>Отклонённое расчётное звено</span>
       </div>

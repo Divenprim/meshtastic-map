@@ -105,7 +105,8 @@ function bindRadioProfile(recordProfile) {
       writeStatus('Выберите точки на расстоянии от 10 м до 1 000 км.');
       return;
     }
-    if (!form.checkValidity()) {
+    const editable = ['heightA', 'heightB', 'frequency', 'linkBudget'].filter(name => path.antennaSettings?.[name] == null);
+    if (!editable.every(name => form.elements[name].checkValidity())) {
       result.hidden = true;
       writeStatus('Проверьте значения в полях параметров.', 'obstacle');
       return;

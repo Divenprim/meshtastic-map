@@ -64,6 +64,16 @@ const radioModel = (() => {
     return earthRadius * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, haversine))));
   }
 
+  function offset(start, east, north) {
+    const latitude = start.lat * radians;
+    const bearing = Math.atan2(east, north);
+    const angle = Math.hypot(east, north) / earthRadius;
+    const target = Math.asin(Math.sin(latitude) * Math.cos(angle) + Math.cos(latitude) * Math.sin(angle) * Math.cos(bearing));
+    const longitude = start.lng + Math.atan2(Math.sin(bearing) * Math.sin(angle) * Math.cos(latitude),
+      Math.cos(angle) - Math.sin(latitude) * Math.sin(target)) / radians;
+    return { lng: ((longitude + 180) % 360 + 360) % 360 - 180, lat: target / radians };
+  }
+
   function traceFractions(start, end, fractions) {
     const startLatitude = start.lat * radians;
     const endLatitude = end.lat * radians;
@@ -151,5 +161,5 @@ const radioModel = (() => {
     return 'clear';
   }
 
-  return { distance, trace, traceFractions, lineGeometry, analyze, profileFractions, classifyLink, maxProfileMeters, freeSpaceRange };
+  return { distance, offset, trace, traceFractions, lineGeometry, analyze, profileFractions, classifyLink, maxProfileMeters, freeSpaceRange };
 })();

@@ -64,8 +64,10 @@ function startMap() {
   map.touchZoomRotate.disableRotation();
   let routePanel;
   let accessPanel;
+  let coveragePanel;
   let tripPanel;
   let tripPreview;
+  let choosingCoverageOrigin = false;
   let journalMode = false;
   let mode = 'trip';
   const journalButton = document.querySelector('#trip-source');
@@ -97,9 +99,17 @@ function startMap() {
     radioProfile.setEndpoints(start, end, [positionA, positionB]);
     routePanel.setPoints(points);
     accessPanel.setOrigin(start, positionA);
+    coveragePanel.setOrigin(start, positionA);
     tripPanel.setEndpoints(start, end, [positionA, positionB]);
     document.querySelector('#profile-placeholder').hidden = Boolean(start && end);
     renderPoints();
+    showCoverageInstructions();
+  }
+
+  function showCoverageInstructions() {
+    if (mode !== 'coverage') return;
+    instructions.textContent = !points[0] || choosingCoverageOrigin ? 'Нажмите на карту, чтобы поставить точку A.'
+      : 'Нажмите ячейку для профиля. Перетащите A или выберите «Откуда», чтобы переставить её.';
   }
 
   function setPoint(location, index = activePoint, routeNodeId = null, name = '', positionData = null) {
@@ -139,7 +149,7 @@ function startMap() {
       };
       marker.on('drag', updateDraggedPoint);
       marker.on('dragend', updateDraggedPoint);
-      if (!points[1 - index]) activePoint = 1 - index;
+      if (!points[1 - index] && mode !== 'coverage') activePoint = 1 - index;
     }
     updatePath();
   }
@@ -173,15 +183,21 @@ function startMap() {
       updatePath();
     }
     mode = nextMode;
+    document.querySelector('.workspace').classList.toggle('coverage-mode', mode === 'coverage');
+    document.querySelector('#points-title').textContent = mode === 'coverage' ? 'Положение передатчика' : 'Точки A и B';
+    if (mode === 'coverage') activePoint = 0;
+    choosingCoverageOrigin = false;
+    renderPoints();
+    showCoverageInstructions();
     radioProfile.setActive(mode === 'profile');
     for (const button of modeButtons) button.setAttribute('aria-pressed', String(mode === button.dataset.mode));
-    for (const workspace of workspaces) workspace.classList.toggle('mode-hidden', workspace.dataset.workspace !== mode);
+    for (const workspace of workspaces) workspace.classList.toggle('mode-hidden', !workspace.dataset.workspace.split(' ').includes(mode));
     const show = (ids, value) => {
       for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', value ? 'visible' : 'none');
     };
     show(['radio-path'], mode === 'profile');
     show(['onemesh-access-estimates'], mode === 'profile' && !tripPreview);
-    show(['onemesh-nodes'], mode !== 'trip' && document.querySelector('#show-nodes').checked);
+    show(['onemesh-nodes'], ['profile', 'data'].includes(mode) && document.querySelector('#show-nodes').checked);
     show(['onemesh-clusters', 'onemesh-cluster-labels'], mode === 'data' && document.querySelector('#show-nodes').checked);
     show(['onemesh-neighbor-links'], mode === 'data' && document.querySelector('#show-links').checked);
     show(['direct-lora-links'], (mode === 'data' || (mode === 'trip' && journalMode)) && document.querySelector('#show-lora-links').checked);
@@ -191,10 +207,11 @@ function startMap() {
     journalButton.textContent = journalMode ? 'К расчётному маршруту' : 'По журналу LoRa';
     journalButton.setAttribute('aria-expanded', String(journalMode && mode === 'trip'));
     tripPanel.setActive(mode === 'trip' && !journalMode);
+    coveragePanel.setActive(mode === 'coverage');
     document.querySelector('.panel').scrollTop = 0;
   }
 
-  function openTripProfile(from, to, metadata, antennaSettings, result) {
+  function openTraceProfile(from, to, metadata, antennaSettings, result, returnMode = 'trip') {
     if (!from) {
       setMode('profile');
       return;
@@ -208,13 +225,14 @@ function startMap() {
       element.setAttribute('aria-hidden', 'true');
       return new maplibregl.Marker({ element }).setLngLat(node).addTo(map);
     });
-    tripPreview = { camera, markers };
+    tripPreview = { camera, markers, returnMode };
     document.querySelector('.workspace').classList.add('previewing-trip');
     setMode('profile');
     drawProfileLine(from, to);
     radioProfile.setEndpoints(from, to, metadata, antennaSettings);
     document.querySelector('#profile-trip-title').textContent = `${from.name || from.id} → ${to.name || to.id}`;
-    document.querySelector('#profile-trip-note').textContent = result.reason || result.compatibility.label;
+    document.querySelector('#profile-trip-note').textContent = result.reason || result.compatibility?.label || '';
+    document.querySelector('#profile-trip-back').textContent = returnMode === 'coverage' ? 'Вернуться к покрытию' : 'Вернуться к маршруту';
     previewPanel.hidden = false;
     framePath([from, to]);
     previewPanel.scrollIntoView({ block: 'nearest' });
@@ -240,7 +258,8 @@ function startMap() {
       const selected = new maplibregl.LngLat(item.longitude, item.latitude);
       setPoint(selected, index, null, item.name, item.node ?? null);
       const other = points[1 - index];
-      if (other) framePath([selected, other.coordinates]);
+      if (mode === 'coverage') coveragePanel.frame();
+      else if (other) framePath([selected, other.coordinates]);
       else map.easeTo({ center: selected, zoom: 12 });
       document.querySelector('#point-search').open = false;
       pointButtons[index].focus({ preventScroll: true });
@@ -262,14 +281,19 @@ function startMap() {
       journalMode = Boolean(reports.length);
       if (journalMode) setMode('trip');
     }, openLinkProfile);
-    tripPanel = bindTripPanel(map, openTripProfile, framePath, checkedProfiles);
+    tripPanel = bindTripPanel(map, openTraceProfile, framePath, checkedProfiles);
+    coveragePanel = bindCoveragePanel(map, (from, to, data, settings, reason) => {
+      openTraceProfile({ ...from, name: points[0]?.name || 'Точка A' }, { ...to, name: 'Точка в ячейке' },
+        [data, null], settings, { reason }, 'coverage');
+    }, framePath);
     journalButton.addEventListener('click', () => {
       journalMode = !journalMode;
       setMode('trip');
     });
     document.querySelector('#profile-trip-back').addEventListener('click', () => {
-      setMode('trip');
-      document.querySelector('#trip-panel').scrollIntoView({ block: 'nearest' });
+      const returnMode = tripPreview?.returnMode ?? 'trip';
+      setMode(returnMode);
+      document.querySelector(`#${returnMode}-panel`).scrollIntoView({ block: 'nearest' });
     });
     setMode('trip');
     ready = true;
@@ -278,6 +302,13 @@ function startMap() {
     for (const button of [...pointButtons, centerButton, russiaButton, worldButton, buildingsButton]) button.disabled = false;
     map.on('click', event => {
       if (tripPreview) return;
+      if (mode === 'coverage') {
+        if (!choosingCoverageOrigin && coveragePanel.handleClick(event)) return;
+        choosingCoverageOrigin = false;
+        setPoint(event.lngLat, 0);
+        coveragePanel.frame();
+        return;
+      }
       if (mode === 'trip' && !journalMode) {
         const [node] = map.queryRenderedFeatures(event.point, { layers: ['trip-node'] });
         if (node && nodes?.openById(node.properties.nodeId, event.lngLat.lng)) return;
@@ -291,8 +322,17 @@ function startMap() {
     modeButtons.forEach(button => button.addEventListener('click', () => {
       nodes?.closePopup();
       setMode(button.dataset.mode);
+      if (mode === 'coverage') coveragePanel.frame();
     }));
-    centerButton.addEventListener('click', () => setPoint(map.getCenter()));
+    centerButton.addEventListener('click', () => {
+      if (mode !== 'coverage') {
+        setPoint(map.getCenter());
+        return;
+      }
+      choosingCoverageOrigin = false;
+      setPoint(map.getCenter(), 0);
+      coveragePanel.frame();
+    });
     russiaButton.addEventListener('click', () => showRussia(850));
     buildingsButton.addEventListener('click', () => setBuildingView(buildingsButton.getAttribute('aria-pressed') !== 'true'));
     worldButton.addEventListener('click', () => {
@@ -305,7 +345,9 @@ function startMap() {
   pointButtons.forEach((button, index) => {
     button.addEventListener('click', () => {
       activePoint = index;
+      if (mode === 'coverage') choosingCoverageOrigin = true;
       renderPoints();
+      showCoverageInstructions();
     });
   });
 
