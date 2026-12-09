@@ -68,7 +68,7 @@ function describeBuildingData(building, settings, format) {
   return text.join(' ');
 }
 
-function bindRadioProfile() {
+function bindRadioProfile(recordProfile) {
   const panel = document.querySelector('#radio-panel');
   const settings = document.querySelector('#radio-settings');
   const form = document.querySelector('#radio-form');
@@ -81,6 +81,7 @@ function bindRadioProfile() {
   let path = null;
   let request = null;
   let pending = null;
+  let active = false;
 
   function writeStatus(text, tone = '') {
     if (status.textContent !== text) status.textContent = text;
@@ -92,6 +93,7 @@ function bindRadioProfile() {
     request?.abort();
     request = null;
     buildingStatus.hidden = true;
+    if (!active) return;
 
     if (!path) {
       result.hidden = true;
@@ -143,6 +145,7 @@ function bindRadioProfile() {
       currentPath.samples = samples;
       currentPath.mode = mode;
       const analysis = analyzeRadioPath(samples, length, settings, currentPath.positions);
+      recordProfile(start, end, currentPath.positions, settings, analysis, samples.building.state);
       showAnalysis(analysis, length, settings, samples);
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -184,6 +187,11 @@ function bindRadioProfile() {
 
   return {
     setEndpoints,
+    setActive(show) {
+      if (active === show) return;
+      active = show;
+      scheduleCalculation();
+    },
     setObservation({ title, sourceNote, lines }) {
       document.querySelector('#profile-observation-title').textContent = title;
       document.querySelector('#profile-observation-source').textContent = sourceNote;

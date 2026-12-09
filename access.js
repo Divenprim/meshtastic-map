@@ -12,7 +12,7 @@ function shortlistAccessNodes(positions, origin, radius, maxAgeDays, now = Date.
   return { candidates: eligible.slice(0, 6), total: eligible.length };
 }
 
-function bindAccessPanel(map, setDestination) {
+function bindAccessPanel(map, setDestination, recordProfile) {
   const panel = document.querySelector('#access-panel');
   const toggle = document.querySelector('#show-access');
   const controls = document.querySelector('#access-controls');
@@ -88,7 +88,9 @@ function bindAccessPanel(map, setDestination) {
         try {
           const samples = await sampleRadioPath(start, candidate.coordinates, candidate.length, settings, signal);
           signal.throwIfAborted();
-          const analysis = analyzeRadioPath(samples, candidate.length, settings, [startData, candidate.node]);
+          const positions = [startData, candidate.node];
+          const analysis = analyzeRadioPath(samples, candidate.length, settings, positions);
+          recordProfile(start, candidate.coordinates, positions, settings, analysis, samples.building.state);
           estimates.push({ ...candidate, verdict: radioModel.classifyLink(analysis, settings.linkBudget),
             margin: settings.linkBudget - analysis.pathLoss, clearance: analysis.clearance,
             limited: ['partial', 'limited', 'unavailable'].includes(samples.building.state), buildingNote: describeBuildingData(samples.building, settings, format) });

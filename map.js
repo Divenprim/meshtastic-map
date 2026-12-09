@@ -15,7 +15,8 @@ const distanceValue = document.querySelector('#distance-value');
 const points = [null, null];
 const coordinateFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const distanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
-const radioProfile = bindRadioProfile();
+const checkedProfiles = tripProfileCache();
+const radioProfile = bindRadioProfile(checkedProfiles.record);
 let activePoint = 0;
 
 function describePoint({ lat, lng }) {
@@ -172,6 +173,7 @@ function startMap() {
       updatePath();
     }
     mode = nextMode;
+    radioProfile.setActive(mode === 'profile');
     for (const button of modeButtons) button.setAttribute('aria-pressed', String(mode === button.dataset.mode));
     for (const workspace of workspaces) workspace.classList.toggle('mode-hidden', workspace.dataset.workspace !== mode);
     const show = (ids, value) => {
@@ -243,7 +245,7 @@ function startMap() {
       document.querySelector('#point-search').open = false;
       pointButtons[index].focus({ preventScroll: true });
     });
-    accessPanel = bindAccessPanel(map, (position, node) => setPoint(position, 1, null, node.name, node));
+    accessPanel = bindAccessPanel(map, (position, node) => setPoint(position, 1, null, node.name, node), checkedProfiles.record);
     const nodes = bindNodeLayer(map, setPoint, positions => {
       accessPanel.setNodes(positions);
       tripPanel.setNodes(positions);
@@ -260,7 +262,7 @@ function startMap() {
       journalMode = Boolean(reports.length);
       if (journalMode) setMode('trip');
     }, openLinkProfile);
-    tripPanel = bindTripPanel(map, openTripProfile, framePath);
+    tripPanel = bindTripPanel(map, openTripProfile, framePath, checkedProfiles);
     journalButton.addEventListener('click', () => {
       journalMode = !journalMode;
       setMode('trip');
