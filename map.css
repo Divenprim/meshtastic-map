@@ -117,6 +117,11 @@ h2 { font-size: 1.05rem; }
 #trip-failures small { color: #ffae99; }
 #trip-profile { margin-top: .35rem; }
 #trip-continue { margin-top: .55rem; }
+.trip-variants { display: grid; gap: .3rem; margin-top: .65rem; }
+.trip-variants button { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .15rem .5rem; text-align: left; }
+.trip-variants button[aria-pressed="true"] { border-color: #79f2ef; background: #254447; }
+.trip-variants button:disabled { opacity: 1; background: #15252d; color: var(--muted); border-color: var(--stroke); }
+.trip-variants small { color: var(--muted); }
 .trip-leg { justify-self: start; padding: .2rem 0; }
 .journal-closed, .journal-open .trip-result-card, .journal-open #trip-options { display: none; }
 .previewing-trip .point-panel, .previewing-trip #radio-settings, .previewing-trip #access-panel,
