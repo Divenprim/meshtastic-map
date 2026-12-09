@@ -68,19 +68,20 @@ function startMap() {
 
   function updatePath() {
     const [start, end] = points.map(point => point?.coordinates);
+    const [positionA, positionB] = points.map(point => point?.positionData);
     const features = start && end ? [{
       type: 'Feature', properties: {}, geometry: radioModel.lineGeometry(radioModel.trace(start, end, 100)),
     }] : [];
     map.getSource('radio-path').setData({ type: 'FeatureCollection', features });
-    radioProfile.setEndpoints(start, end);
+    radioProfile.setEndpoints(start, end, [positionA, positionB]);
     routePanel.setPoints(points);
-    accessPanel.setOrigin(start);
-    tripPanel.setEndpoints(start, end);
+    accessPanel.setOrigin(start, positionA);
+    tripPanel.setEndpoints(start, end, [positionA, positionB]);
     document.querySelector('#profile-placeholder').hidden = Boolean(start && end);
     renderPoints();
   }
 
-  function setPoint(location, index = activePoint, routeNodeId = null, name = '') {
+  function setPoint(location, index = activePoint, routeNodeId = null, name = '', positionData = null) {
     activePoint = index;
     const previous = points[index];
     if (!location) {
@@ -95,6 +96,7 @@ function startMap() {
       previous.coordinates = coordinates;
       previous.routeNodeId = routeNodeId;
       previous.name = name;
+      previous.positionData = positionData;
     } else {
       const element = document.createElement('span');
       element.className = 'map-marker';
@@ -102,7 +104,7 @@ function startMap() {
       element.textContent = pointLabels[index];
       element.setAttribute('aria-hidden', 'true');
       const marker = new maplibregl.Marker({ element, draggable: true, clickTolerance: 4 }).setLngLat(coordinates).addTo(map);
-      const point = { coordinates, marker, routeNodeId, name };
+      const point = { coordinates, marker, routeNodeId, name, positionData };
       points[index] = point;
       element.addEventListener('click', event => event.stopPropagation());
       const updateDraggedPoint = () => {
@@ -111,6 +113,7 @@ function startMap() {
         point.coordinates = next;
         point.routeNodeId = null;
         point.name = '';
+        point.positionData = null;
         updatePath();
       };
       marker.on('drag', updateDraggedPoint);
@@ -167,17 +170,22 @@ function startMap() {
         'fill-extrusion-color': '#607f90', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 0],
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85,
       } }, map.getStyle().layers.find(layer => layer.type === 'symbol')?.id);
-    accessPanel = bindAccessPanel(map, position => setPoint(position, 1));
+    const openLinkProfile = observation => {
+      setMode('profile');
+      radioProfile.setObservation(observation);
+      document.querySelector('#radio-panel').scrollIntoView({ block: 'nearest' });
+    };
+    accessPanel = bindAccessPanel(map, (position, node) => setPoint(position, 1, null, node.name, node));
     const nodes = bindNodeLayer(map, setPoint, positions => {
       accessPanel.setNodes(positions);
       tripPanel.setNodes(positions);
-    });
+    }, openLinkProfile);
     map.addSource('radio-path', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'radio-path', type: 'line', source: 'radio-path', paint: {
       'line-color': '#f5ca87', 'line-width': 3, 'line-dasharray': [2, 1.4],
     } });
     routePanel = bindRoutePanel(map, setPoint);
-    const radioLogs = bindRadioLogs(map, setPoint, (positions, reports, synthetic) => routePanel.setData(positions, reports, points, synthetic));
+    const radioLogs = bindRadioLogs(map, setPoint, (positions, reports, synthetic) => routePanel.setData(positions, reports, points, synthetic), openLinkProfile);
     tripPanel = bindTripPanel(map, () => setMode('profile'));
     setMode('trip');
     ready = true;

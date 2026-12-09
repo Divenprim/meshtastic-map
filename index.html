@@ -75,21 +75,22 @@
           <summary>Параметры цепочки</summary>
           <div class="radio-fields">
             <label>Лимит ретрансляций <input id="trip-hop-limit" type="number" min="0" max="7" step="1" value="3" required></label>
-            <label>Антенны узлов, м <input id="trip-relay-height" type="number" min="0" max="1000" step="0.1" value="15" required></label>
+            <label>Высота узлов вручную, м <input id="trip-relay-height" type="number" min="0" max="1000" step="0.1" value="15" required></label>
           </div>
-          <p class="radio-note">Высота узлов над землёй задаётся как допущение для расчёта. Позиции берутся из ONEmesh за последние 7 дней.</p>
+          <p class="radio-note">Ручная высота отсчитывается от земли и применяется при отсутствии пригодной высоты узла. Позиции берутся из ONEmesh за последние 7 дней.</p>
         </details>
       </section>
       <details id="radio-settings" class="settings-disclosure" hidden>
         <summary>Параметры радио</summary>
         <form id="radio-form">
           <div class="radio-fields">
-            <label>Антенна A, м <input name="heightA" type="number" min="0" max="1000" step="0.1" value="2" required></label>
-            <label>Антенна B, м <input name="heightB" type="number" min="0" max="1000" step="0.1" value="2" required></label>
+            <label>Антенна A вручную, м <input name="heightA" type="number" min="0" max="1000" step="0.1" value="2" required></label>
+            <label>Антенна B вручную, м <input name="heightB" type="number" min="0" max="1000" step="0.1" value="2" required></label>
             <label>Частота, МГц <input name="frequency" type="number" min="100" max="3000" step="0.001" value="868" required></label>
             <label>Бюджет линии, дБ <input name="linkBudget" type="number" min="1" max="250" step="0.1" value="153" required></label>
           </div>
           <div class="building-options">
+            <label><input name="useNodeHeights" type="checkbox" checked> Использовать высоты узлов</label>
             <label><input name="includeBuildings" type="checkbox"> Учесть здания на трассе</label>
             <label><input name="roofA" type="checkbox"> Антенна A на крыше</label>
             <label><input name="roofB" type="checkbox"> Антенна B на крыше</label>
@@ -124,7 +125,7 @@
           </div>
           <p id="access-status" role="status"></p>
           <ul id="access-results" hidden></ul>
-          <p class="radio-note">Для всех узлов применяются настройки B. Зелёная линия означает свободный расчётный просвет и достаточный бюджет. Жёлтая — ограничение зоны Френеля, красная — перекрытый луч или недостаточный бюджет. Серая — просвет свободен по доступным данным, но здания проверены лишь частично.</p>
+          <p class="radio-note">При отсутствии пригодной высоты узла применяются настройки B. Зелёная линия означает свободный расчётный просвет и достаточный бюджет. Жёлтая — ограничение зоны Френеля, красная — перекрытый луч или недостаточный бюджет. Серая — просвет свободен по доступным данным, но здания проверены лишь частично.</p>
         </div>
       </section>
       <section class="nodes-panel mode-hidden" data-workspace="data" aria-labelledby="lora-title">
@@ -166,12 +167,19 @@
       </section>
       <section id="radio-panel" class="radio-panel mode-hidden" data-workspace="profile" aria-labelledby="radio-title" hidden>
         <h2 id="radio-title">Прямая радиолиния LoRa</h2>
+        <div id="profile-observation" class="profile-observation" hidden>
+          <strong id="profile-observation-title"></strong>
+          <p id="profile-observation-source"></p>
+          <ul id="profile-observation-reports"></ul>
+        </div>
         <p id="radio-status" role="status"></p>
         <p id="profile-buildings" class="radio-note" hidden></p>
         <div id="radio-result" hidden>
           <canvas id="terrain-chart" width="640" height="280" role="img" aria-label="Профиль радиолинии от точки A до точки B"></canvas>
           <div class="profile-legend" aria-hidden="true"><span>Рельеф</span><span>Луч</span><span>60% зоны Френеля</span><span>Здания</span></div>
           <dl class="radio-metrics">
+            <div class="profile-height"><dt>Высота A в расчёте</dt><dd id="profile-height-a"></dd></div>
+            <div class="profile-height"><dt>Высота B в расчёте</dt><dd id="profile-height-b"></dd></div>
             <div><dt>Минимальный просвет до луча</dt><dd id="optical-clearance"></dd></div>
             <div><dt>Запас до 60% зоны Френеля</dt><dd id="fresnel-clearance"></dd></div>
             <div><dt>Критическая точка от A</dt><dd id="weak-point"></dd></div>
@@ -180,7 +188,7 @@
             <div><dt>Базовый шаг профиля</dt><dd id="sample-step"></dd></div>
           </dl>
         </div>
-        <p class="radio-note">Высота задаётся над землёй или над выбранной крышей. Высоты зданий и запас в свободном пространстве — оценки. Растительность и помехи требуют отдельной проверки.</p>
+        <p class="radio-note">Ручная высота отсчитывается от рельефа или выбранной крыши. Высоты зданий и запас в свободном пространстве — оценки. Растительность и помехи требуют отдельной проверки.</p>
         <p class="radio-note">Данные рельефа — <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Mapzen Terrain Tiles</a>.</p>
       </section>
       <p id="profile-placeholder" class="radio-note mode-hidden" data-workspace="profile">Поставьте две точки, чтобы увидеть профиль трассы.</p>

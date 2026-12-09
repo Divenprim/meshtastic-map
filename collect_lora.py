@@ -27,6 +27,11 @@ def load_positions(file):
         if type(latitude) not in (int, float) or type(longitude) not in (int, float) or not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
             raise ValueError("Invalid latitude or longitude")
         positions[identifier] = {"id": identifier, "latitude": latitude, "longitude": longitude}
+        altitude = row.get("altitudeMsl")
+        if altitude is not None:
+            if type(altitude) not in (int, float) or not -500 <= altitude <= 9000:
+                raise ValueError("Invalid altitudeMsl in node positions")
+            positions[identifier]["altitudeMsl"] = altitude
         if isinstance(row.get("name"), str):
             positions[identifier]["name"] = row["name"][:80]
     return positions

@@ -103,6 +103,7 @@ function bindTripPanel(map, openProfile) {
   let pending;
   let active = true;
   let endpoints = [null, null];
+  let endpointData = [];
   let positions = null;
 
   const empty = { type: 'FeatureCollection', features: [] };
@@ -156,6 +157,7 @@ function bindTripPanel(map, openProfile) {
 
   async function calculate() {
     const [start, end] = endpoints;
+    const [startData, endData] = endpointData;
     const length = radioModel.distance(start, end);
     if (length < 10 || length > 120000) {
       status.textContent = 'Оценка цепочки доступна от 10 м до 120 км';
@@ -175,7 +177,7 @@ function bindTripPanel(map, openProfile) {
         heightB: b.id === 'B' ? settings.heightB : knownHeight,
         roofA: a.id === 'A' && settings.roofA, roofB: b.id === 'B' && settings.roofB };
       const samples = await sampleRadioPath(a, b, meters, parameters, signal);
-      const analysis = analyzeRadioPath(samples, meters, parameters);
+      const analysis = analyzeRadioPath(samples, meters, parameters, [a.id === 'A' ? startData : a, b.id === 'B' ? endData : b]);
       const margin = parameters.linkBudget - analysis.pathLoss;
       const limitedBuildings = ['partial', 'limited', 'unavailable'].includes(samples.building.state);
       const limitNote = analysis.clearance < 0 ? 'Ограничен просвет зоны Френеля' : limitedBuildings ? 'Неполные данные о зданиях' : '';
@@ -277,9 +279,11 @@ function bindTripPanel(map, openProfile) {
   schedule();
   return {
     setNodes(nodes) { positions = nodes; schedule(); },
-    setEndpoints(start, end) {
-      if ([start, end].every((point, index) => point?.lng === endpoints[index]?.lng && point?.lat === endpoints[index]?.lat)) return;
+    setEndpoints(start, end, metadata) {
+      if ([start, end].every((point, index) => point?.lng === endpoints[index]?.lng && point?.lat === endpoints[index]?.lat
+        && metadata[index] === endpointData[index])) return;
       endpoints = [start, end];
+      endpointData = metadata;
       schedule();
     },
     setActive(show) {

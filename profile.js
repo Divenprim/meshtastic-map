@@ -1,7 +1,7 @@
 function readRadioSettings(form) {
   return {
     ...Object.fromEntries(['heightA', 'heightB', 'frequency', 'linkBudget'].map(name => [name, form.elements[name].valueAsNumber])),
-    ...Object.fromEntries(['includeBuildings', 'roofA', 'roofB'].map(name => [name, form.elements[name].checked])),
+    ...Object.fromEntries(['includeBuildings', 'roofA', 'roofB', 'useNodeHeights'].map(name => [name, form.elements[name].checked])),
   };
 }
 
@@ -25,9 +25,31 @@ async function sampleRadioPath(start, end, length, settings, signal) {
   return { elevations, fractions: ordered, buildings, building, baseStep: length / (base.length - 1) };
 }
 
-function analyzeRadioPath(samples, length, settings) {
-  const [roofA, roofB] = samples.building.roofs;
-  return radioModel.analyze(samples.elevations, length, settings.heightA + (roofA ?? 0), settings.heightB + (roofB ?? 0), settings.frequency, samples);
+function resolveAntennaHeight(ground, manual, roofSelected, roof, useNodeHeight, position) {
+  const reported = position?.altitudeMsl;
+  const usable = useNodeHeight && !roofSelected && Number.isFinite(reported);
+  if (usable && reported > ground) {
+    return { ground, aboveGround: reported - ground, msl: reported, reported, source: position.heightSource || 'позиция узла' };
+  }
+  const aboveGround = manual + (roofSelected ? roof ?? 0 : 0);
+  return { ground, aboveGround, msl: ground + aboveGround, reported,
+    source: roofSelected && roof != null ? 'крыша и мачта' : 'вручную', conflict: usable };
+}
+
+function analyzeRadioPath(samples, length, settings, positions = []) {
+  const heights = [
+    resolveAntennaHeight(samples.elevations[0], settings.heightA, settings.roofA, samples.building.roofs[0], settings.useNodeHeights, positions[0]),
+    resolveAntennaHeight(samples.elevations.at(-1), settings.heightB, settings.roofB, samples.building.roofs[1], settings.useNodeHeights, positions[1]),
+  ];
+  return { ...radioModel.analyze(samples.elevations, length, heights[0].aboveGround, heights[1].aboveGround, settings.frequency, samples), heights };
+}
+
+function describeAntennaHeight(height, format) {
+  const effective = `${format.format(height.msl)} м н.у.м. · ${format.format(height.aboveGround)} м над рельефом · ${height.source}`;
+  const ground = `${effective}. Рельеф · ${format.format(height.ground)} м н.у.м.`;
+  if (height.conflict) return `${ground} Узел сообщил ${format.format(height.reported)} м н.у.м., на уровне рельефа или ниже.`;
+  return Number.isFinite(height.reported) && height.reported !== height.msl
+    ? `${ground} Опубликованная высота · ${format.format(height.reported)} м н.у.м.` : ground;
 }
 
 function describeBuildingData(building, settings, format) {
@@ -54,6 +76,7 @@ function bindRadioProfile() {
   const result = document.querySelector('#radio-result');
   const buildingStatus = document.querySelector('#profile-buildings');
   const chart = document.querySelector('#terrain-chart');
+  const observation = document.querySelector('#profile-observation');
   const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
   let path = null;
   let request = null;
@@ -91,10 +114,11 @@ function bindRadioProfile() {
     pending = setTimeout(calculate, 220);
   }
 
-  function setEndpoints(start, end) {
+  function setEndpoints(start, end, positions) {
+    observation.hidden = true;
     settings.hidden = !start;
     panel.hidden = !start || !end;
-    path = panel.hidden ? null : { start, end, length: radioModel.distance(start, end), samples: null };
+    path = panel.hidden ? null : { start, end, positions, length: radioModel.distance(start, end), samples: null };
     scheduleCalculation();
   }
 
@@ -113,7 +137,7 @@ function bindRadioProfile() {
       controller.signal.throwIfAborted();
       currentPath.samples = samples;
       currentPath.mode = mode;
-      const analysis = analyzeRadioPath(samples, length, settings);
+      const analysis = analyzeRadioPath(samples, length, settings, currentPath.positions);
       showAnalysis(analysis, length, settings, samples);
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -131,12 +155,15 @@ function bindRadioProfile() {
     const { profile, clearance, opticalClearance, weakestIndex, pathLoss } = analysis;
     const verdict = radioModel.classifyLink(analysis, settings.linkBudget);
     const verdicts = {
-      blocked: 'Рельеф перекрывает прямую видимость.', fresnel: 'Рельеф входит в расчётную зону Френеля.',
-      'building-blocked': 'Здание перекрывает прямую видимость.', 'building-fresnel': 'Здание входит в расчётную зону Френеля.',
+      blocked: 'По модели рельеф перекрывает прямую видимость.', fresnel: 'Рельеф входит в расчётную зону Френеля.',
+      'building-blocked': 'По модели здание перекрывает прямую видимость.', 'building-fresnel': 'Здание входит в расчётную зону Френеля.',
       budget: 'Бюджета линии не хватает даже в свободном пространстве.', clear: 'Расчётный просвет свободен в пределах проверенных данных.',
     };
     writeStatus(verdicts[verdict], verdict === 'clear' ? 'clear' : 'obstacle');
 
+    for (const [index, letter] of ['a', 'b'].entries()) {
+      document.querySelector(`#profile-height-${letter}`).textContent = describeAntennaHeight(analysis.heights[index], format);
+    }
     document.querySelector('#optical-clearance').textContent = `${format.format(opticalClearance)} м`;
     document.querySelector('#fresnel-clearance').textContent = `${format.format(clearance)} м`;
     document.querySelector('#weak-point').textContent = `${format.format(profile[weakestIndex].fraction * length / 1000)} км`;
@@ -150,7 +177,19 @@ function bindRadioProfile() {
     result.inert = false;
   }
 
-  return { setEndpoints };
+  return {
+    setEndpoints,
+    setObservation({ title, sourceNote, lines }) {
+      document.querySelector('#profile-observation-title').textContent = title;
+      document.querySelector('#profile-observation-source').textContent = sourceNote;
+      document.querySelector('#profile-observation-reports').replaceChildren(...lines.map(text => {
+        const row = document.createElement('li');
+        row.textContent = text;
+        return row;
+      }));
+      observation.hidden = false;
+    },
+  };
 }
 
 function drawChart(canvas, profile, weakestIndex) {

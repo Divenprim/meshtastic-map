@@ -1,4 +1,4 @@
-function bindNodeLayer(map, setPoint, onPositions) {
+function bindNodeLayer(map, setPoint, onPositions, openProfile) {
   if (location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return null;
 
   const status = document.querySelector('#nodes-status');
@@ -32,7 +32,7 @@ function bindNodeLayer(map, setPoint, onPositions) {
     layerId: 'onemesh-neighbor-links', toggle: document.querySelector('#show-links'),
     ageLabel: document.querySelector('#link-age-label'), age: document.querySelector('#link-age'),
     status: document.querySelector('#links-status'), title: 'Отчёты ONEmesh о соседях',
-    sourceNote: 'Транспорт не указан.', color: '#c5b2ff', dash: [2, 1.4], beforeId: 'onemesh-nodes',
+    sourceNote: 'Отчёт о приёме. Транспорт не указан.', color: '#c5b2ff', dash: [2, 1.4], beforeId: 'onemesh-nodes', openProfile,
   });
 
   for (const layer of layerIds) {
@@ -44,6 +44,7 @@ function bindNodeLayer(map, setPoint, onPositions) {
     const [lng, lat] = feature.geometry.coordinates;
     const position = new maplibregl.LngLat(lng + 360 * Math.round((longitude - lng) / 360), lat);
     const { id, name, role, positionTime } = feature.properties;
+    const metadata = positionsById.get(id);
     const content = document.createElement('div');
     const source = document.createElement('p');
     source.className = 'node-card-source';
@@ -54,6 +55,7 @@ function bindNodeLayer(map, setPoint, onPositions) {
     const details = document.createElement('dl');
     details.className = 'node-card-data';
     for (const [label, value] of [['ID', `!${hex}`], ['Роль', roles[role] ?? 'Неизвестна'], ['Позиция', dateLabel(positionTime)],
+      ['Высота из позиции', Number.isFinite(metadata?.altitudeMsl) ? `${numberFormat.format(metadata.altitudeMsl)} м н.у.м.` : 'Не опубликована'],
       ['Координаты', `${lat.toFixed(5)}, ${lng.toFixed(5)}`], ['Отчётов приёма за 7 дней', String(receptionCount.get(id) ?? 0)]]) {
       const row = document.createElement('div');
       const key = document.createElement('dt');
@@ -71,7 +73,7 @@ function bindNodeLayer(map, setPoint, onPositions) {
       button.className = 'preset-button';
       button.textContent = `Точка ${letter}`;
       button.addEventListener('click', () => {
-        setPoint(position, index, null, name || `Узел !${hex}`);
+        setPoint(position, index, null, name || `Узел !${hex}`, metadata);
         popup.remove();
       });
       actions.append(button);
@@ -111,7 +113,9 @@ function bindNodeLayer(map, setPoint, onPositions) {
     try {
       const response = await fetch('/api/nodes', { signal: AbortSignal.timeout(20000) });
       if (!response.ok) throw new Error(`ONEmesh HTTP ${response.status}`);
-      const { nodes, neighborReports } = await response.json();
+      const payload = await response.json();
+      const nodes = payload.nodes.map(node => ({ ...node, heightSource: 'ONEmesh' }));
+      const { neighborReports } = payload;
       const recentFrom = Date.now() - 7 * 86400000;
       positionsById = new Map(nodes.map(node => [node.id, node]));
       receptionCount = new Map();

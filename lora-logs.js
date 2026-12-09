@@ -14,7 +14,9 @@ function parseLoRaLog(text, now = Date.now()) {
     if (id <= 0 || id >= 0xffffffff || !Number.isInteger(id) || !Number.isFinite(latitude) || !Number.isFinite(longitude)
       || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
     const name = typeof position.name === 'string' ? position.name.trim().slice(0, 80) : '';
-    return { id: `${id}@${latitude},${longitude}`, number: id, latitude, longitude, name: name || `!${id.toString(16).padStart(8, '0')}` };
+    const altitudeMsl = Number.isFinite(position.altitudeMsl) && position.altitudeMsl >= -500 && position.altitudeMsl <= 9000 ? position.altitudeMsl : null;
+    return { id: `${id}@${latitude},${longitude}`, number: id, latitude, longitude, altitudeMsl,
+      heightSource: 'журнал LoRa', name: name || `!${id.toString(16).padStart(8, '0')}` };
   }
 
   for (const line of text.split(/\r?\n/)) {
@@ -42,13 +44,14 @@ function parseLoRaLog(text, now = Date.now()) {
     nodes.set(to.id, to);
     reports.set(key, {
       from: from.id, to: to.id, reportedAt: new Date(observedAt).toISOString(), time: observedAt,
-      rssi: record.rxRssi, snr: Number.isFinite(record.rxSnr) ? record.rxSnr : null,
+      rssi: record.rxRssi, snr: Number.isFinite(record.rxSnr) ? record.rxSnr : null, positions: [from, to],
+      synthetic: record.synthetic === true,
     });
   }
   return { nodes: [...nodes.values()], reports: [...reports.values()], accepted, rejected, synthetic };
 }
 
-function bindRadioLogs(map, setPoint, onImport) {
+function bindRadioLogs(map, setPoint, onImport, openProfile) {
   const input = document.querySelector('#lora-log-file');
   const status = document.querySelector('#lora-import-status');
   const controls = document.querySelector('#lora-log-controls');
@@ -60,6 +63,7 @@ function bindRadioLogs(map, setPoint, onImport) {
     age: document.querySelector('#lora-link-age'), status: document.querySelector('#lora-links-status'),
     title: 'Прямой приём LoRa', sourceNote: 'По загруженному журналу.', color: '#79e4bd', keepAgeVisible: true,
     beforeId: map.getLayer('onemesh-nodes') ? 'onemesh-nodes' : undefined,
+    openProfile,
   });
 
   input.addEventListener('change', async () => {

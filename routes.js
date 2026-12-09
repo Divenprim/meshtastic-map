@@ -262,7 +262,7 @@ function bindRoutePanel(map, setPoint) {
 
   endpointInputs.forEach((select, index) => select.addEventListener('change', () => {
     const node = nodes.get(select.value);
-    setPoint(node ? new maplibregl.LngLat(node.longitude, node.latitude) : null, index, node?.id);
+    setPoint(node ? new maplibregl.LngLat(node.longitude, node.latitude) : null, index, node?.id, node?.name, node);
     render();
   }));
   limit.addEventListener('input', render);

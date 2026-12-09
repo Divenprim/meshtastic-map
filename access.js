@@ -33,6 +33,7 @@ function bindAccessPanel(map, setDestination) {
   const rank = { clear: 0, fresnel: 1, 'building-fresnel': 1, blocked: 2, 'building-blocked': 2, budget: 3, unavailable: 4 };
   let positions = [];
   let origin;
+  let originData;
   let request;
   let pending;
 
@@ -65,6 +66,7 @@ function bindAccessPanel(map, setDestination) {
 
   async function calculate() {
     const start = origin;
+    const startData = originData;
     const { candidates, total } = shortlistAccessNodes(positions, start, Number(radius.value) * 1000, Number(age.value));
     if (!candidates.length) {
       status.textContent = 'В радиусе поиска нет позиций нужной давности на расстоянии от 10 м.';
@@ -86,7 +88,7 @@ function bindAccessPanel(map, setDestination) {
         try {
           const samples = await sampleRadioPath(start, candidate.coordinates, candidate.length, settings, signal);
           signal.throwIfAborted();
-          const analysis = analyzeRadioPath(samples, candidate.length, settings);
+          const analysis = analyzeRadioPath(samples, candidate.length, settings, [startData, candidate.node]);
           estimates.push({ ...candidate, verdict: radioModel.classifyLink(analysis, settings.linkBudget),
             margin: settings.linkBudget - analysis.pathLoss, clearance: analysis.clearance,
             limited: ['partial', 'limited', 'unavailable'].includes(samples.building.state), buildingNote: describeBuildingData(samples.building, settings, format) });
@@ -132,7 +134,7 @@ function bindAccessPanel(map, setDestination) {
       button.className = 'text-button';
       button.textContent = 'Открыть профиль A–B';
       button.addEventListener('click', () => {
-        setDestination(new maplibregl.LngLat(coordinates.lng, coordinates.lat));
+        setDestination(new maplibregl.LngLat(coordinates.lng, coordinates.lat), node);
         document.querySelector('#radio-panel').scrollIntoView({ block: 'nearest' });
       });
       row.append(title, conclusion, metrics, buildingDetails, button);
@@ -150,9 +152,10 @@ function bindAccessPanel(map, setDestination) {
       panel.hidden = !nodes.length;
       schedule();
     },
-    setOrigin(point) {
-      if (point?.lng === origin?.lng && point?.lat === origin?.lat) return;
+    setOrigin(point, metadata) {
+      if (point?.lng === origin?.lng && point?.lat === origin?.lat && originData === metadata) return;
       origin = point;
+      originData = metadata;
       schedule();
     },
   };

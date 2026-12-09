@@ -128,6 +128,11 @@ h2 { font-size: 1.05rem; }
 #radio-status { margin-top: .75rem; font-size: .875rem; font-weight: 600; }
 #radio-status[data-tone="clear"] { color: var(--mint); }
 #radio-status[data-tone="obstacle"] { color: var(--sand); }
+.profile-observation { margin-top: .65rem; padding: .65rem; border: 1px solid #3c6068; border-radius: .55rem; background: #183137; font-size: .875rem; }
+.profile-observation p { margin-top: .2rem; color: var(--muted); }
+.profile-observation ul { margin: .35rem 0 0; padding-left: 1.15rem; overflow-wrap: anywhere; }
+.radio-metrics .profile-height { display: grid; gap: .1rem; }
+.radio-metrics .profile-height dd { white-space: normal; }
 #terrain-chart { display: block; width: 100%; height: auto; margin: .55rem 0 .4rem; }
 .profile-legend { display: flex; flex-wrap: wrap; gap: .2rem .65rem; font-size: .8rem; color: var(--muted); }
 .profile-legend span::before { content: ''; display: inline-block; width: .65rem; height: .16rem; margin-right: .25rem; vertical-align: middle; background: #a7b9bf; }

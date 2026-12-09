@@ -91,12 +91,15 @@ def normalize_nodes(rows):
             continue
         # Keep the coarser position display documented by ONEmesh for legacy reports.
         precision = 5 if type(row[10]) is int and 0 < row[10] <= 32 else 2
+        # The compact ONEmesh export uses out-of-range values for missing altitudes.
+        altitude = row[16]
         nodes[node_id] = {
             "id": node_id,
             "name": next((name.strip()[:80] for name in row[2:4] if isinstance(name, str) and name.strip()), ""),
             "role": row[5] if type(row[5]) is int else None,
             "latitude": round(latitude / 1e7, precision),
             "longitude": round(longitude / 1e7, precision),
+            "altitudeMsl": altitude if type(altitude) in (int, float) and -500 <= altitude <= 9000 else None,
             "positionTime": timestamp,
         }
     if not nodes:

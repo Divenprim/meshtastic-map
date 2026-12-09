@@ -6,7 +6,7 @@ function reportsInPeriod(reports, period, now = Date.now()) {
   });
 }
 
-function bindLinkLayer(map, setPoint, { layerId, toggle, ageLabel, age, status, title, sourceNote, color, dash, beforeId, keepAgeVisible = false }) {
+function bindLinkLayer(map, setPoint, { layerId, toggle, ageLabel, age, status, title, sourceNote, color, dash, beforeId, keepAgeVisible = false, openProfile }) {
   const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
   const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
   const popup = new maplibregl.Popup({ className: 'node-popup', offset: 10, closeOnClick: false });
@@ -74,11 +74,15 @@ function bindLinkLayer(map, setPoint, { layerId, toggle, ageLabel, age, status, 
     description.textContent = `${numberFormat.format(link.distance / 1000)} км между позициями. ${sourceNote}`;
     const observations = document.createElement('ul');
     observations.className = 'link-reports';
-    for (const report of link.reports) {
-      const entry = document.createElement('li');
+    const lines = link.reports.map(report => {
       const snr = report.snr === null ? 'SNR неизвестен' : `SNR ${numberFormat.format(report.snr)} дБ`;
       const rssi = report.rssi === undefined ? '' : ` · RSSI ${numberFormat.format(report.rssi)} дБм`;
-      entry.textContent = `${nodeName(report.to)} слышал ${nodeName(report.from)} · ${snr}${rssi} · ${dateFormat.format(new Date(report.reportedAt))}`;
+      const sample = report.synthetic ? ' · учебная запись' : '';
+      return `${nodeName(report.to)} слышал ${nodeName(report.from)} · ${snr}${rssi} · ${dateFormat.format(new Date(report.reportedAt))}${sample}`;
+    });
+    for (const line of lines) {
+      const entry = document.createElement('li');
+      entry.textContent = line;
       observations.append(entry);
     }
     const analyze = document.createElement('button');
@@ -86,9 +90,14 @@ function bindLinkLayer(map, setPoint, { layerId, toggle, ageLabel, age, status, 
     analyze.className = 'text-button';
     analyze.textContent = 'Рассчитать профиль A–B';
     analyze.addEventListener('click', () => {
-      setPoint(new maplibregl.LngLat(link.start.lng, link.start.lat), 0);
-      setPoint(new maplibregl.LngLat(link.end.lng, link.end.lat), 1);
+      const newest = link.reports.reduce((a, b) => a.reportedAt >= b.reportedAt ? a : b);
+      for (const [index, id] of [newest.from, newest.to].entries()) {
+        const node = newest.positions?.[index] ?? nodes.get(id);
+        setPoint(new maplibregl.LngLat(node.longitude, node.latitude), index,
+          layerId === 'direct-lora-links' ? id : null, nodeName(id), node);
+      }
       popup.remove();
+      openProfile({ title, sourceNote, lines });
     });
     content.append(heading, description, observations, analyze);
     popup.setLngLat(event.lngLat).setDOMContent(content).addTo(map);
