@@ -1,125 +1,196 @@
-function tripCandidates(start, end, positions, now = Date.now()) {
-  const length = radioModel.distance(start, end);
-  const inspected = new Map();
-  const cutoff = now - 7 * 86400000;
-  const relayRoles = new Set([0, 2, 3, 4, 11, 12]);
-  const eligible = positions.filter(node => relayRoles.has(node.role) && Date.parse(node.positionTime) >= cutoff
-    && Date.parse(node.positionTime) <= now).map(node => ({ ...node, lng: node.longitude, lat: node.latitude }));
-  const anchors = radioModel.trace(start, end, Math.max(2, Math.min(7, Math.ceil(length / 6500))));
-  const radius = Math.max(1800, Math.min(9500, length * 0.28));
-  for (const point of anchors) {
-    const neighbors = eligible.map(node => ({ node, distance: radioModel.distance(point, node) }))
-      .filter(({ distance }) => distance <= radius).sort((a, b) => a.distance - b.distance).slice(0, 4);
-    for (const { node } of neighbors) inspected.set(node.id, node);
-  }
-  return [...inspected.values()];
+function tripCandidates(positions, age, endpoints, now = Date.now()) {
+  const cutoff = now - 86400000 * Number(age);
+  return positions.filter(node => {
+    const time = Date.parse(node.positionTime);
+    return node.role !== 1 && !endpoints.some(endpoint => endpoint?.id === node.id)
+      && (age === 'all' || (time >= cutoff && time <= now));
+  }).map(node => ({ ...node, lng: node.longitude, lat: node.latitude }));
 }
 
-function makeTripGraph(start, end, positions, [startData, endData] = []) {
-  const length = radioModel.distance(start, end);
-  const vertices = [{ ...startData, ...start, id: 'A', name: 'Точка A' }, ...positions, { ...endData, ...end, id: 'B', name: 'Точка B' }];
-  const graph = new Map(vertices.map(node => [node.id, []]));
-  const relayRange = Math.max(3000, Math.min(26000, length * 0.75));
-  for (let i = 0; i < vertices.length - 1; i++) {
-    for (let j = i + 1; j < vertices.length; j++) {
-      const a = vertices[i];
-      const b = vertices[j];
-      const meters = radioModel.distance(a, b);
-      const direct = a.id === 'A' && b.id === 'B';
-      if (meters < 10 || (!direct && meters > relayRange)) continue;
-      const cost = 1 + (meters / 12500) ** 2;
-      const link = { a, b, meters, cost, result: null };
-      graph.get(a.id).push({ from: a, to: b, link });
-      if (a.id !== 'A' && b.id !== 'B') graph.get(b.id).push({ from: b, to: a, link });
+function makeTripGraph(start, end, positions, [startData, endData], maxLinks, maxMeters) {
+  const a = { ...startData, ...start, id: 'A', name: 'Точка A', index: 0 };
+  const b = { ...endData, ...end, id: 'B', name: 'Точка B', index: 1, remaining: 0 };
+  a.remaining = radioModel.distance(a, b);
+  const vertices = [b];
+  if (maxLinks > 1) {
+    for (const node of positions) {
+      const remaining = radioModel.distance(node, b);
+      if (Math.ceil(radioModel.distance(a, node) / maxMeters) + Math.ceil(remaining / maxMeters) > maxLinks) continue;
+      vertices.push({ ...node, index: vertices.length + 1, remaining });
     }
   }
-  return graph;
+  return { a, b, vertices, maxLinks, maxMeters, tested: new Map(), checked: 0, rejected: [] };
 }
 
-function extendTripRadio(network, node) {
-  if (!node.defaultChannel) return network;
-  const preset = radioPresets[node.modemPreset];
+const noTripRadioConstraint = { low: -Infinity, high: Infinity, preset: undefined };
+
+function tripRadioConstraint(node) {
+  if (!node.defaultChannel) return noTripRadioConstraint;
   const region = radioRegions.get(node.radioRegion);
-  if (preset && network.preset && network.preset !== preset) return null;
-  const low = Math.max(network.low, region?.[1] ?? -Infinity);
-  const high = Math.min(network.high, region?.[2] ?? Infinity);
-  if (low >= high) return null;
-  return { low, high, preset: network.preset ?? preset };
+  return { low: region?.[1] ?? -Infinity, high: region?.[2] ?? Infinity, preset: radioPresets[node.modemPreset] };
 }
 
-function bestTrip(graph, maxLinks, checkedOnly = false) {
-  const first = graph.get('A')[0]?.from;
-  if (!first) return null;
-  const network = extendTripRadio({ low: -Infinity, high: Infinity }, first);
-  let frontier = new Map([['A', { id: 'A', cost: 0, path: [], network }]]);
-  let best = null;
-  for (let depth = 1; depth <= maxLinks && frontier.size; depth++) {
-    const next = new Map();
-    for (const state of frontier.values()) {
-      for (const edge of graph.get(state.id)) {
-        const { link, to } = edge;
-        if (link.result?.allowed === false || (checkedOnly && !link.result)) continue;
-        const network = extendTripRadio(state.network, to);
-        if (!network) continue;
-        const cost = state.cost + link.cost + (link.result ? (link.result.tight ? 1.4 : 0) : 0.2);
-        const key = `${to.id}|${network.low}|${network.high}|${network.preset ?? ''}`;
-        const previous = to.id === 'B' ? best : next.get(key);
-        if (previous && previous.cost <= cost) continue;
-        const candidate = { id: to.id, cost, path: [...state.path, edge], network };
-        if (to.id === 'B') best = candidate;
-        else next.set(key, candidate);
+function extendTripRadio(network, constraint) {
+  if (constraint === noTripRadioConstraint) return network;
+  if (constraint.preset && network.preset && network.preset !== constraint.preset) return null;
+  const low = Math.max(network.low, constraint.low);
+  const high = Math.min(network.high, constraint.high);
+  if (low >= high) return null;
+  return { low, high, preset: network.preset ?? constraint.preset };
+}
+
+class TripQueue {
+  items = [];
+
+  push(entry) {
+    let index = this.items.length;
+    this.items.push(entry);
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (this.items[parent].priority <= entry.priority) break;
+      this.items[index] = this.items[parent];
+      index = parent;
+    }
+    this.items[index] = entry;
+  }
+
+  pop() {
+    const first = this.items[0];
+    const last = this.items.pop();
+    if (!this.items.length) return first;
+    let index = 0;
+    while (2 * index + 1 < this.items.length) {
+      const left = 2 * index + 1;
+      const right = left + 1;
+      const child = right < this.items.length && this.items[right].priority < this.items[left].priority ? right : left;
+      if (last.priority <= this.items[child].priority) break;
+      this.items[index] = this.items[child];
+      index = child;
+    }
+    this.items[index] = last;
+    return first;
+  }
+}
+
+function tripRemainingCost(meters, hops, maxMeters) {
+  let cost = Infinity;
+  for (let count = Math.max(1, Math.ceil(meters / maxMeters)); count <= hops; count++) {
+    cost = Math.min(cost, count + (meters / 12500) ** 2 / count);
+  }
+  return cost;
+}
+
+function pathFromTripState(state) {
+  const path = [];
+  for (let item = state; item.edge; item = item.previous) path.push(item.edge);
+  return path.reverse();
+}
+
+async function bestTrip(graph, signal, testedOnly = false) {
+  const { a, b, vertices, maxLinks, maxMeters, tested } = graph;
+  const queue = new TripQueue();
+  const lowest = new Map();
+  const constraints = new Map([a, ...vertices].map(node => [node.index, tripRadioConstraint(node)]));
+  const testedNeighbors = new Map();
+  if (testedOnly) {
+    for (const link of tested.values()) {
+      if (!link.result.allowed) continue;
+      for (const [from, to] of [[link.a, link.b], [link.b, link.a]]) {
+        if (from === b || to === a) continue;
+        if (!testedNeighbors.has(from.index)) testedNeighbors.set(from.index, []);
+        testedNeighbors.get(from.index).push(to);
       }
     }
-    frontier = next;
   }
-  return best?.path ?? null;
+  const root = { node: a, network: constraints.get(a.index), hops: 0, cost: 0, priority: 0 };
+  queue.push(root);
+  let closest = root;
+  let slice = performance.now();
+  while (queue.items.length) {
+    signal.throwIfAborted();
+    if (performance.now() - slice > 20) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      signal.throwIfAborted();
+      slice = performance.now();
+    }
+    const state = queue.pop();
+    if (state.key && state.cost !== lowest.get(state.key)) continue;
+    const from = state.node;
+    if (from === b) return { path: pathFromTripState(state), complete: true };
+    if (from.remaining < closest.node.remaining) closest = state;
+    if (state.hops >= maxLinks) continue;
+    const hops = state.hops + 1;
+    for (const to of testedOnly ? testedNeighbors.get(from.index) ?? [] : vertices) {
+      if (to === from) continue;
+      const remaining = to === b || testedOnly ? 0 : tripRemainingCost(to.remaining, maxLinks - hops, maxMeters);
+      if (!Number.isFinite(remaining)) continue;
+      const network = extendTripRadio(state.network, constraints.get(to.index));
+      if (!network || !extendTripRadio(network, constraints.get(b.index))) continue;
+      const [first, second] = from.index < to.index ? [from, to] : [to, from];
+      const key = first.index * (vertices.length + 1) + second.index;
+      const previous = tested.get(key);
+      if (previous?.result.allowed === false) continue;
+      const meters = previous?.meters ?? radioModel.distance(from, to);
+      if (meters < 10 || meters > maxMeters) continue;
+      const cost = state.cost + 1 + (meters / 12500) ** 2 + (previous?.result.tight ? 1.4 : previous ? 0 : 0.2);
+      const label = `${to.index}|${hops}|${network.low}|${network.high}|${network.preset ?? ''}`;
+      if (cost >= (lowest.get(label) ?? Infinity)) continue;
+      lowest.set(label, cost);
+      // Keep A at the start and B at the end for their separate antenna settings.
+      const link = previous ?? { key, a: from === a || to === b ? from : first, b: from === a || to === b ? to : second, meters };
+      queue.push({ node: to, network, hops, cost, priority: cost + remaining, key: label, previous: state, edge: { from, to, link } });
+    }
+  }
+  return { path: testedOnly ? pathFromTripState(closest) : [], complete: false };
 }
 
-async function evaluateTrip(graph, maxLinks, assess, signal, onProgress, maximum = 36) {
-  let checked = 0;
-  const rejected = [];
-  for (const edges of graph.values()) {
-    for (const { link } of edges) {
-      if (link.result) continue;
-      const compatibility = radioCompatibility(link.a, link.b);
-      if (compatibility.state !== 'conflict') continue;
-      link.result = { allowed: false, reason: compatibility.label, compatibility };
-      rejected.push(link);
-    }
+async function evaluateTrip(graph, assess, signal, onProgress, batchLimit = 72) {
+  const limit = graph.checked + batchLimit;
+  const compatibility = radioCompatibility(graph.a, graph.b);
+  if (compatibility.state === 'conflict') {
+    return { path: [], rejected: [{ a: graph.a, b: graph.b, meters: graph.a.remaining, result: { reason: compatibility.label, compatibility } }], paused: false, missing: false };
   }
   while (true) {
     signal.throwIfAborted();
-    const path = bestTrip(graph, maxLinks);
-    if (!path) return { path: null, checked, rejected };
-    const pending = path.filter(edge => !edge.link.result);
-    if (!pending.length) return { path, checked, rejected };
-    if (checked >= maximum) return { path: null, checked, rejected };
-    const batch = pending.slice(0, Math.min(3, maximum - checked));
-    await Promise.all(batch.map(async ({ link }) => {
+    const { path, complete } = await bestTrip(graph, signal);
+    const pending = path.filter(edge => !edge.link.result).map(edge => edge.link);
+    if (complete && !pending.length) return { path, complete, rejected: graph.rejected };
+    if (!complete || graph.checked >= limit) {
+      const reachable = await bestTrip(graph, signal, true);
+      return { ...reachable, rejected: graph.rejected, paused: complete && !reachable.complete, missing: graph.rejected.some(link => link.result.missing) };
+    }
+    const batch = [...new Map(pending.map(link => [link.key, link])).values()].slice(0, Math.min(3, limit - graph.checked));
+    await Promise.all(batch.map(async link => {
       try {
-        link.result = await assess(link, signal);
+        const result = await assess(link, signal);
+        signal.throwIfAborted();
+        link.result = result;
       } catch {
         signal.throwIfAborted();
-        link.result = { allowed: false, reason: 'нет данных для расчёта' };
+        link.result = { allowed: false, missing: true, reason: 'нет данных высот' };
       }
-      if (!link.result.allowed) rejected.push(link);
+      graph.tested.set(link.key, link);
+      graph.checked++;
+      if (!link.result.allowed) graph.rejected.push(link);
     }));
-    checked += batch.length;
-    onProgress(checked);
-    const checkedPath = bestTrip(graph, maxLinks, true);
-    if (checkedPath) return { path: checkedPath, checked, rejected };
+    onProgress(graph.checked);
+    const checkedPath = await bestTrip(graph, signal, true);
+    if (checkedPath.complete) return { ...checkedPath, rejected: graph.rejected };
   }
 }
 
-function bindTripPanel(map, openProfile) {
+function bindTripPanel(map, openProfile, framePath) {
   const status = document.querySelector('#trip-status');
   const detail = document.querySelector('#trip-detail');
   const summary = document.querySelector('#trip-summary');
   const steps = document.querySelector('#trip-steps');
   const failures = document.querySelector('#trip-failures');
+  const continueButton = document.querySelector('#trip-continue');
+  const frameButton = document.querySelector('#trip-frame');
   const optionPanel = document.querySelector('#trip-options');
   const hopLimit = document.querySelector('#trip-hop-limit');
   const relayHeight = document.querySelector('#trip-relay-height');
+  const positionAge = document.querySelector('#trip-position-age');
   const legend = document.querySelector('#trip-legend');
   const form = document.querySelector('#radio-form');
   const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
@@ -131,6 +202,7 @@ function bindTripPanel(map, openProfile) {
   let endpoints = [null, null];
   let endpointData = [];
   let positions = null;
+  let session;
 
   const empty = { type: 'FeatureCollection', features: [] };
   map.addSource(sourceId, { type: 'geojson', data: empty });
@@ -156,8 +228,10 @@ function bindTripPanel(map, openProfile) {
     clearTimeout(pending);
     controller?.abort();
     controller = null;
+    session = null;
     summary.hidden = true;
     failures.hidden = true;
+    continueButton.hidden = true;
     legend.hidden = true;
     map.getSource(sourceId).setData(empty);
     if (!active) return;
@@ -167,7 +241,7 @@ function bindTripPanel(map, openProfile) {
       detail.textContent = 'Прямой профиль доступен во вкладке «Профиль».';
     } else if (!endpoints.every(Boolean)) {
       status.textContent = 'Укажите начало и конец';
-      detail.textContent = 'Поставьте A и B на карте или откройте контрольную пару.';
+      detail.textContent = 'Поставьте A и B на карте или найдите их через поиск.';
     } else if (!positions) {
       status.textContent = 'Ждём позиции ONEmesh';
       detail.textContent = 'Обновление источника доступно во вкладке «Данные».';
@@ -175,28 +249,31 @@ function bindTripPanel(map, openProfile) {
       status.textContent = 'Проверьте параметры расчёта';
       detail.textContent = 'Используйте высоту от 0 до 1000 м и лимит от 0 до 7 ретрансляций.';
     } else {
-      status.textContent = 'Подбираем узлы вдоль трассы…';
+      status.textContent = 'Готовим поиск цепочки…';
       detail.textContent = '';
       pending = setTimeout(calculate, 450);
     }
   }
 
-  async function calculate() {
+  function calculate() {
     const [start, end] = endpoints;
     const [startData, endData] = endpointData;
     const length = radioModel.distance(start, end);
-    if (length < 10 || length > 120000) {
-      status.textContent = 'Оценка цепочки доступна от 10 м до 120 км';
-      detail.textContent = 'Для более длинной прямой трассы откройте «Профиль».';
+    if (length < 10) {
+      status.textContent = 'Слишком близкие точки';
+      detail.textContent = 'Поставьте A и B на расстоянии от 10 м.';
       return;
     }
-    const request = new AbortController();
-    controller = request;
     const settings = readRadioSettings(form);
     const knownHeight = relayHeight.valueAsNumber;
-    const candidates = tripCandidates(start, end, positions);
-    const graph = makeTripGraph(start, end, candidates, endpointData);
     const maxLinks = hopLimit.valueAsNumber + 1;
+    const candidates = tripCandidates(positions, positionAge.value, endpointData);
+    const minFrequency = [startData, endData, ...candidates].reduce((minimum, node) => {
+      const region = node?.defaultChannel && radioRegions.get(node.radioRegion);
+      return region ? Math.min(minimum, region[1]) : minimum;
+    }, settings.frequency);
+    const maxMeters = Math.min(radioModel.maxProfileMeters, radioModel.freeSpaceRange(settings.linkBudget, minFrequency));
+    const graph = makeTripGraph(start, end, candidates, endpointData, maxLinks, maxMeters);
     const nodeData = node => node.id === 'A' ? startData : node.id === 'B' ? endData : node;
 
     async function assess({ a, b, meters }, signal) {
@@ -208,9 +285,10 @@ function bindTripPanel(map, openProfile) {
       const samples = await sampleRadioPath(a, b, meters, parameters, signal);
       const analysis = analyzeRadioPath(samples, meters, parameters, [a.id === 'A' ? startData : a, b.id === 'B' ? endData : b]);
       const margin = parameters.linkBudget - analysis.pathLoss;
+      const verdict = radioModel.classifyLink(analysis, parameters.linkBudget);
       const limitedBuildings = ['partial', 'limited', 'unavailable'].includes(samples.building.state);
-      const limitNote = analysis.clearance < 0 ? 'Ограничен просвет зоны Френеля' : limitedBuildings ? 'Неполные данные о зданиях' : '';
-      const reason = analysis.opticalClearance <= 0 ? 'перекрыт луч' : margin < 0 ? 'мал запас сигнала' : '';
+      const limitNote = verdict.endsWith('fresnel') ? 'Ограничен просвет зоны Френеля' : limitedBuildings ? 'Неполные данные о зданиях' : '';
+      const reason = { blocked: 'рельеф перекрывает луч', 'building-blocked': 'здание перекрывает луч', budget: 'мал запас сигнала' }[verdict];
       return { allowed: !reason, tight: Boolean(limitNote), reason, margin, limitNote, compatibility, frequency };
     }
     const profileLink = (from, to, result) => {
@@ -225,22 +303,40 @@ function bindTripPanel(map, openProfile) {
       }, result);
     };
 
+    session = { graph, assess, profileLink, finished: false };
+    runSearch(session);
+  }
+
+  async function runSearch(search) {
+    const { graph, assess, profileLink } = search;
+    const request = new AbortController();
+    controller = request;
+    continueButton.hidden = true;
     try {
       status.textContent = 'Проверяем радиолинии…';
-      detail.textContent = `Позиций узлов рядом с трассой · ${candidates.length}.`;
-      const result = await evaluateTrip(graph, maxLinks, assess, request.signal, checked => {
-        if (!request.signal.aborted) detail.textContent = `Узлов-кандидатов · ${candidates.length}. Рассчитано профилей · ${checked}.`;
-      });
+      const progress = checked => {
+        detail.textContent = `Кандидатов · ${graph.vertices.length - 1}. Рассчитано профилей · ${checked}.`;
+      };
+      progress(graph.checked);
+      const result = await evaluateTrip(graph, assess, request.signal, progress);
       request.signal.throwIfAborted();
-      if (!result.path) {
-        const rejectedA = result.rejected.filter(link => link.a.id === 'A').length;
-        const rejectedB = result.rejected.filter(link => link.b.id === 'B').length;
-        status.textContent = 'Цепочка в проверенных вариантах не найдена';
-        detail.textContent = `Рассчитано профилей · ${result.checked}. Отклонено у A · ${rejectedA}, у B · ${rejectedB}.`;
-        showFailures(result.rejected, profileLink);
-        return;
+      search.finished = true;
+      search.retryMissing = !result.paused && result.missing;
+      continueButton.hidden = !result.paused && !search.retryMissing;
+      continueButton.textContent = search.retryMissing ? 'Повторить загрузку рельефа' : 'Продолжить поиск';
+      summary.hidden = !result.path.length;
+      failures.hidden = true;
+      if (result.complete) {
+        showRoute(result.path, graph.checked, profileLink);
+      } else {
+        const remaining = result.path.at(-1)?.to.remaining;
+        status.textContent = result.paused ? 'Поиск приостановлен'
+          : result.missing ? 'Для части звеньев нет данных высот' : 'Цепочка с текущими настройками не найдена';
+        const partial = remaining == null ? '' : ` Проверенный участок · ${result.path.length} зв. До B по прямой · ${format.format(remaining / 1000)} км.`;
+        detail.textContent = `Рассчитано профилей · ${graph.checked}.${partial}`;
+        const features = result.path.length ? showRoute(result.path, graph.checked, profileLink, true) : [];
+        showFailures(result.rejected, profileLink, features, result.path.at(-1)?.to.id);
       }
-      showRoute(result.path, result.checked, profileLink);
     } catch (error) {
       if (!request.signal.aborted) {
         status.textContent = 'Не удалось рассчитать цепочку';
@@ -262,16 +358,15 @@ function bindTripPanel(map, openProfile) {
     return button;
   }
 
-  function showFailures(rejected, profileLink) {
-    const known = rejected.filter(link => link.result.reason !== 'нет данных для расчёта').sort((a, b) => a.meters - b.meters);
+  function showFailures(rejected, profileLink, features, frontier) {
+    const known = rejected.filter(link => !link.result.missing).sort((a, b) => a.meters - b.meters);
     const endpointConflict = known.find(link => link.a.id === 'A' && link.b.id === 'B' && link.result.compatibility?.state === 'conflict');
-    const nearStart = known.find(link => link.a.id === 'A');
+    const nearStart = known.find(link => frontier && (link.a.id === frontier || link.b.id === frontier))
+      ?? known.find(link => link.a.id === 'A');
     const nearEnd = known.find(link => link.b.id === 'B' && link !== nearStart);
     const examples = endpointConflict ? [endpointConflict] : [nearStart, nearEnd].filter(Boolean);
     if (!examples.length && known.length) examples.push(known[0]);
     failures.hidden = !examples.length;
-    if (!examples.length) return;
-    const features = [];
     failures.replaceChildren(...examples.map(link => {
       for (const coordinates of radioModel.lineGeometry(radioModel.trace(link.a, link.b, 20)).coordinates) {
         features.push({ type: 'Feature', properties: { kind: 'blocked' }, geometry: { type: 'LineString', coordinates } });
@@ -289,16 +384,18 @@ function bindTripPanel(map, openProfile) {
       return li;
     }));
     map.getSource(sourceId).setData({ type: 'FeatureCollection', features });
-    legend.dataset.mode = 'failure';
-    legend.hidden = false;
+    legend.dataset.mode = frontier ? 'partial' : 'failure';
+    legend.hidden = !features.length;
   }
 
-  function showRoute(path, checked, profileLink) {
+  function showRoute(path, checked, profileLink, partial = false) {
     const features = [];
     const tight = path.filter(edge => edge.link.result.tight).length;
     const total = path.reduce((sum, edge) => sum + edge.link.meters, 0);
-    status.textContent = path.length === 1 ? 'Прямая расчётная линия' : 'Расчётная цепочка найдена';
-    detail.textContent = `${format.format(total / 1000)} км по цепочке · звеньев ${path.length} · ретрансляций ${path.length - 1}.`;
+    if (!partial) {
+      status.textContent = path.length === 1 ? 'Прямая расчётная линия' : 'Расчётная цепочка найдена';
+      detail.textContent = `${format.format(total / 1000)} км по цепочке · звеньев ${path.length} · ретрансляций ${path.length - 1}.`;
+    }
     const rows = path.map(({ from, to, link }) => {
       const kind = link.result.tight ? 'tight' : 'clear';
       for (const coordinates of radioModel.lineGeometry(radioModel.trace(from, to, 20)).coordinates) {
@@ -317,16 +414,31 @@ function bindTripPanel(map, openProfile) {
       return li;
     });
     steps.replaceChildren(...rows);
+    frameButton.onclick = () => framePath([path[0].from, ...path.map(edge => edge.to)]);
     document.querySelector('#trip-evidence').textContent = `Рассчитано профилей · ${checked}.${tight ? ` С ограничениями · ${tight}.` : ''} Запас оценён в свободном пространстве. Радиоприём не измерялся.`;
-    map.getSource(sourceId).setData({ type: 'FeatureCollection', features });
-    legend.dataset.mode = 'route';
-    legend.hidden = false;
+    if (!partial) {
+      map.getSource(sourceId).setData({ type: 'FeatureCollection', features });
+      legend.dataset.mode = 'route';
+      legend.hidden = false;
+    }
     summary.hidden = false;
+    return features;
   }
 
   form.addEventListener('input', schedule);
   hopLimit.addEventListener('input', schedule);
   relayHeight.addEventListener('input', schedule);
+  positionAge.addEventListener('change', schedule);
+  continueButton.addEventListener('click', () => {
+    if (!session || controller) return;
+    if (session.retryMissing) {
+      const { graph } = session;
+      for (const link of graph.rejected) if (link.result.missing) graph.tested.delete(link.key);
+      graph.rejected = graph.rejected.filter(link => !link.result.missing);
+    }
+    session.finished = false;
+    runSearch(session);
+  });
   document.querySelector('#trip-profile').addEventListener('click', () => openProfile());
   schedule();
   return {
@@ -341,7 +453,16 @@ function bindTripPanel(map, openProfile) {
     setActive(show) {
       if (active === show) return;
       active = show;
-      schedule();
+      for (const id of ['trip-outline', 'trip-clear', 'trip-tight', 'trip-blocked', 'trip-node']) {
+        map.setLayoutProperty(id, 'visibility', active ? 'visible' : 'none');
+      }
+      legend.classList.toggle('mode-hidden', !active);
+      if (!active) {
+        clearTimeout(pending);
+        controller?.abort();
+        controller = null;
+      } else if (!session) schedule();
+      else if (!session.finished) runSearch(session);
     },
   };
 }

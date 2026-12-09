@@ -51,14 +51,13 @@
           </button>
         </div>
         <div class="point-actions">
-          <button id="moscow-podolsk" class="preset-button" type="button" disabled>Москва — Подольск</button>
           <button id="use-center" class="text-button" type="button" disabled>В центр карты</button>
         </div>
         <details id="point-search" class="settings-disclosure" data-workspace="trip">
           <summary>Найти город или узел</summary>
           <form id="search-form" class="search-form">
             <label for="search-query" class="visually-hidden">Название города или узла</label>
-            <input id="search-query" type="search" placeholder="Например, Подольск" minlength="2" maxlength="120" required>
+            <input id="search-query" type="search" placeholder="Название или ID узла" minlength="2" maxlength="120" required>
             <button type="submit" class="preset-button">Найти</button>
           </form>
           <p id="search-status" class="radio-note" role="status"></p>
@@ -77,21 +76,24 @@
         </div>
         <div class="trip-result-card">
           <p id="trip-status" role="status">Укажите начало и конец</p>
-          <p id="trip-detail">Поставьте A и B на карте или откройте контрольную пару.</p>
+          <p id="trip-detail">Поставьте A и B на карте или найдите их через поиск.</p>
+          <button id="trip-continue" class="preset-button" type="button" hidden>Продолжить поиск</button>
           <ul id="trip-failures" hidden></ul>
           <div id="trip-summary" hidden>
             <ol id="trip-steps"></ol>
             <p id="trip-evidence"></p>
+            <button id="trip-frame" class="text-button" type="button">Показать цепочку на карте</button>
             <button id="trip-profile" class="text-button" type="button">Открыть прямой профиль A–B</button>
           </div>
         </div>
         <details id="trip-options" class="settings-disclosure" hidden>
           <summary>Параметры цепочки</summary>
           <div class="radio-fields">
-            <label>Лимит ретрансляций <input id="trip-hop-limit" type="number" min="0" max="7" step="1" value="3" required></label>
+            <label>Лимит ретрансляций <input id="trip-hop-limit" type="number" min="0" max="7" step="1" value="7" required></label>
             <label>Высота узлов вручную, м <input id="trip-relay-height" type="number" min="0" max="1000" step="0.1" value="15" required></label>
+            <label>Возраст позиции <select id="trip-position-age"><option value="7">До 7 дней</option><option value="30" selected>До 30 дней</option><option value="all">Любой</option></select></label>
           </div>
-          <p class="radio-note">Ручная высота отсчитывается от земли и применяется при отсутствии пригодной высоты узла. Позиции берутся из ONEmesh за последние 7 дней.</p>
+          <p class="radio-note">Ручная высота отсчитывается от земли и применяется при отсутствии пригодной высоты узла.</p>
         </details>
       </section>
       <details id="radio-settings" class="settings-disclosure" hidden>

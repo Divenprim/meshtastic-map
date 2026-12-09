@@ -98,7 +98,7 @@ function bindRadioProfile() {
       writeStatus('');
       return;
     }
-    if (path.length < 10 || path.length > 1000000) {
+    if (path.length < 10 || path.length > radioModel.maxProfileMeters) {
       result.hidden = true;
       writeStatus('Выберите точки на расстоянии от 10 м до 1 000 км.');
       return;

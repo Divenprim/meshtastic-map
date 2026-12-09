@@ -116,6 +116,7 @@ h2 { font-size: 1.05rem; }
 #trip-failures li { display: grid; padding: .3rem 0 .3rem .6rem; border-left: 2px solid #ff977e; font-size: .85rem; overflow-wrap: anywhere; }
 #trip-failures small { color: #ffae99; }
 #trip-profile { margin-top: .35rem; }
+#trip-continue { margin-top: .55rem; }
 .trip-leg { justify-self: start; padding: .2rem 0; }
 .journal-closed, .journal-open .trip-result-card, .journal-open #trip-options { display: none; }
 .previewing-trip .point-panel, .previewing-trip #radio-settings, .previewing-trip #access-panel,
@@ -134,8 +135,8 @@ h2 { font-size: 1.05rem; }
 .radio-panel { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--stroke); }
 .radio-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin-top: .75rem; }
 .radio-fields label { display: grid; align-content: end; gap: .25rem; color: var(--muted); font-size: .875rem; }
-.radio-fields input { min-width: 0; width: 100%; padding: .4rem; border: 1px solid var(--stroke); border-radius: .4rem; background: var(--surface); color: inherit; font: inherit; }
-.radio-fields input:focus-visible { outline: 2px solid var(--mint); }
+.radio-fields :is(input, select) { min-width: 0; width: 100%; padding: .4rem; border: 1px solid var(--stroke); border-radius: .4rem; background: var(--surface); color: inherit; font: inherit; }
+.radio-fields :is(input, select):focus-visible { outline: 2px solid var(--mint); }
 .building-options { display: grid; gap: .3rem; padding-top: .55rem; font-size: .875rem; }
 .building-options input { accent-color: var(--mint); }
 #radio-result[inert] { opacity: .4; }

@@ -51,6 +51,11 @@ const radioModel = (() => {
   const radians = Math.PI / 180;
   const earthRadius = 6371008.8;
   const lightSpeed = 299792458;
+  const maxProfileMeters = 1_000_000;
+
+  function freeSpaceRange(budget, frequencyMHz) {
+    return lightSpeed / (4 * Math.PI * frequencyMHz * 1e6) * 10 ** (budget / 20);
+  }
 
   function distance(start, end) {
     const latitude = Math.sin((end.lat - start.lat) * radians / 2) ** 2;
@@ -141,10 +146,10 @@ const radioModel = (() => {
 
   function classifyLink(analysis, budget) {
     if (analysis.opticalClearance <= 0) return analysis.groundOpticalClearance > 0 ? 'building-blocked' : 'blocked';
-    if (analysis.clearance < 0) return analysis.groundClearance >= 0 ? 'building-fresnel' : 'fresnel';
     if (budget < analysis.pathLoss) return 'budget';
+    if (analysis.clearance < 0) return analysis.groundClearance >= 0 ? 'building-fresnel' : 'fresnel';
     return 'clear';
   }
 
-  return { distance, trace, traceFractions, lineGeometry, analyze, profileFractions, classifyLink };
+  return { distance, trace, traceFractions, lineGeometry, analyze, profileFractions, classifyLink, maxProfileMeters, freeSpaceRange };
 })();

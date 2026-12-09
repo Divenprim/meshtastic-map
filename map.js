@@ -8,7 +8,6 @@ const centerButton = document.querySelector('#use-center');
 const russiaButton = document.querySelector('#russia');
 const worldButton = document.querySelector('#world');
 const buildingsButton = document.querySelector('#buildings-3d');
-const corridorButton = document.querySelector('#moscow-podolsk');
 const modeButtons = [...document.querySelectorAll('[data-mode]')];
 const workspaces = [...document.querySelectorAll('[data-workspace]')];
 const distance = document.querySelector('#distance');
@@ -79,10 +78,15 @@ function startMap() {
     map.getSource('radio-path').setData({ type: 'FeatureCollection', features });
   }
 
-  function framePoints(start, end) {
-    const finish = [end.lng + 360 * Math.round((start.lng - end.lng) / 360), end.lat];
+  function framePath(positions) {
+    let longitude = positions[0].lng;
+    const bounds = new maplibregl.LngLatBounds();
+    for (const point of positions) {
+      longitude = point.lng + 360 * Math.round((longitude - point.lng) / 360);
+      bounds.extend([longitude, point.lat]);
+    }
     const padding = matchMedia('(max-width: 720px)').matches ? { top: 72, right: 24, bottom: 112, left: 24 } : 48;
-    map.fitBounds(new maplibregl.LngLatBounds().extend(start).extend(finish), { padding, maxZoom: 15, duration: 450 });
+    map.fitBounds(bounds, { padding, maxZoom: 15, duration: 450 });
   }
 
   function updatePath() {
@@ -210,7 +214,7 @@ function startMap() {
     document.querySelector('#profile-trip-title').textContent = `${from.name || from.id} → ${to.name || to.id}`;
     document.querySelector('#profile-trip-note').textContent = result.reason || result.compatibility.label;
     previewPanel.hidden = false;
-    framePoints(from, to);
+    framePath([from, to]);
     previewPanel.scrollIntoView({ block: 'nearest' });
   }
 
@@ -234,7 +238,7 @@ function startMap() {
       const selected = new maplibregl.LngLat(item.longitude, item.latitude);
       setPoint(selected, index, null, item.name, item.node ?? null);
       const other = points[1 - index];
-      if (other) framePoints(selected, other.coordinates);
+      if (other) framePath([selected, other.coordinates]);
       else map.easeTo({ center: selected, zoom: 12 });
       document.querySelector('#point-search').open = false;
       pointButtons[index].focus({ preventScroll: true });
@@ -256,7 +260,7 @@ function startMap() {
       journalMode = Boolean(reports.length);
       if (journalMode) setMode('trip');
     }, openLinkProfile);
-    tripPanel = bindTripPanel(map, openTripProfile);
+    tripPanel = bindTripPanel(map, openTripProfile, framePath);
     journalButton.addEventListener('click', () => {
       journalMode = !journalMode;
       setMode('trip');
@@ -269,7 +273,7 @@ function startMap() {
     ready = true;
     showRussia(0);
     statusMessage.hidden = true;
-    for (const button of [...pointButtons, centerButton, russiaButton, worldButton, buildingsButton, corridorButton]) button.disabled = false;
+    for (const button of [...pointButtons, centerButton, russiaButton, worldButton, buildingsButton]) button.disabled = false;
     map.on('click', event => {
       if (tripPreview) return;
       if (mode === 'trip' && !journalMode) {
@@ -286,16 +290,6 @@ function startMap() {
       nodes?.closePopup();
       setMode(button.dataset.mode);
     }));
-    corridorButton.addEventListener('click', () => {
-      journalMode = false;
-      setMode('trip');
-      const a = new maplibregl.LngLat(37.6204, 55.7540);
-      const b = new maplibregl.LngLat(37.545563, 55.430866);
-      setPoint(a, 0, null, 'Москва · Красная площадь');
-      setPoint(b, 1, null, 'Подольск · площадь Ленина');
-      if (buildingsButton.getAttribute('aria-pressed') === 'true') setBuildingView(false);
-      framePoints(a, b);
-    });
     centerButton.addEventListener('click', () => setPoint(map.getCenter()));
     russiaButton.addEventListener('click', () => showRussia(850));
     buildingsButton.addEventListener('click', () => setBuildingView(buildingsButton.getAttribute('aria-pressed') !== 'true'));
